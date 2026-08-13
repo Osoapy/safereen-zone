@@ -1,0 +1,345 @@
+import 'dart:typed_data';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+
+import '../theme/app_colors.dart';
+import '../widgets/brand_mark.dart';
+import '../services/user_preferences.dart';
+import 'account_page.dart';
+import 'counter_page.dart';
+import 'journal_page.dart';
+import 'tasks_page.dart';
+import 'settings_page.dart';
+
+class MainShell extends StatefulWidget {
+  const MainShell({super.key});
+
+  @override
+  State<MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends State<MainShell> {
+  Uint8List? _avatarBytes;
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAvatar();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadAvatar() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    final profile = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .get();
+    final bytes = (profile.data()?['avatar'] as Blob?)?.bytes;
+    if (mounted) setState(() => _avatarBytes = bytes);
+  }
+
+  Future<void> _openAccount() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const AccountPage()),
+    );
+    await FirebaseAuth.instance.currentUser?.reload();
+    await _loadAvatar();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = FirebaseAuth.instance.currentUser;
+    final displayName = user?.displayName?.trim() ?? '';
+    final email = user?.email?.trim() ?? '';
+    final greetingName = displayName.isNotEmpty
+        ? displayName.split(RegExp(r'\s+')).first
+        : 'bem-vindo';
+    return Scaffold(
+      body: SafeArea(
+        child: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(22, 18, 22, 8),
+              sliver: SliverToBoxAdapter(
+                child: Row(
+                  children: [
+                    const Flexible(child: BrandMark(compact: true)),
+                    const SizedBox(width: 18),
+                    Expanded(
+                      flex: 2,
+                      child: TextField(
+                        controller: _search,
+                        onChanged: (value) =>
+                            setState(() => _query = value.trim().toLowerCase()),
+                        decoration: InputDecoration(
+                          hintText: 'Pesquisar apps',
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          suffixIcon: _query.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Limpar pesquisa',
+                                  onPressed: () {
+                                    _search.clear();
+                                    setState(() => _query = '');
+                                  },
+                                  icon: const Icon(Icons.close_rounded),
+                                ),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Tooltip(
+                      message: email.isNotEmpty ? email : 'Minha conta',
+                      child: InkWell(
+                        onTap: _openAccount,
+                        borderRadius: BorderRadius.circular(99),
+                        child: CircleAvatar(
+                          backgroundColor: AppColors.purple,
+                          foregroundColor: Colors.white,
+                          backgroundImage: _avatarBytes != null
+                              ? MemoryImage(_avatarBytes!)
+                              : const AssetImage('assets/user.png'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(22, 38, 22, 28),
+              sliver: SliverToBoxAdapter(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 850),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Olá, $greetingName!',
+                          style: const TextStyle(
+                            fontSize: 34,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'O que você quer abrir hoje?',
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 17,
+                          ),
+                        ),
+                        const SizedBox(height: 30),
+                        StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                          stream: UserPreferences.stream,
+                          builder: (context, preferences) => LayoutBuilder(
+                            builder: (context, constraints) {
+                              final wide = constraints.maxWidth >= 620;
+                              final settings = preferences.data?.data();
+                              final cards = <({String key, _AppCard card})>[
+                                if (UserPreferences.value(
+                                  settings,
+                                  'showCounters',
+                                ))
+                                  (
+                                    key: 'contadores contador',
+                                    card: _AppCard(
+                                      title: 'Contadores',
+                                      description:
+                                          'Crie e acompanhe tudo que importa para você.',
+                                      icon: Icons.add_chart_rounded,
+                                      color: AppColors.orange,
+                                      onTap: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => const CounterPage(),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                if (UserPreferences.value(
+                                  settings,
+                                  'showTasks',
+                                ))
+                                  (
+                                    key: 'tarefas notificações lembretes',
+                                    card: _AppCard(
+                                      title: 'Tarefas',
+                                      description:
+                                          'Organize pendências e agende vários lembretes.',
+                                      icon: Icons.notifications_active_rounded,
+                                      color: AppColors.green,
+                                      onTap: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => const TasksPage(),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                if (UserPreferences.value(
+                                  settings,
+                                  'showJournal',
+                                ))
+                                  (
+                                    key: 'meu diário journal notas',
+                                    card: _AppCard(
+                                      title: 'Meu diário',
+                                      description:
+                                          'Registre seus dias, pensamentos e moods.',
+                                      icon: Icons.auto_stories_rounded,
+                                      color: AppColors.purple,
+                                      onTap: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => const JournalPage(),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                (
+                                  key: 'configurações ajustes preferências',
+                                  card: _AppCard(
+                                    title: 'Configurações',
+                                    description:
+                                        'Personalize os apps e suas preferências.',
+                                    icon: Icons.tune_rounded,
+                                    color: AppColors.ink,
+                                    onTap: () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => const SettingsPage(),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ].where((item) => item.key.contains(_query)).toList();
+                              if (cards.isEmpty) {
+                                return const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 48),
+                                  child: Center(
+                                    child: Text(
+                                      'Nenhum app encontrado.',
+                                      style: TextStyle(color: AppColors.muted),
+                                    ),
+                                  ),
+                                );
+                              }
+                              return GridView.count(
+                                crossAxisCount: 2,
+                                shrinkWrap: true,
+                                physics: const NeverScrollableScrollPhysics(),
+                                mainAxisSpacing: 18,
+                                crossAxisSpacing: 18,
+                                childAspectRatio: wide ? 1.15 : .82,
+                                children: cards.indexed
+                                    .map(
+                                      (item) => TweenAnimationBuilder<double>(
+                                        duration: Duration(
+                                          milliseconds: 360 + item.$1 * 120,
+                                        ),
+                                        curve: Curves.easeOutBack,
+                                        tween: Tween(begin: 0, end: 1),
+                                        builder: (context, value, child) =>
+                                            Opacity(
+                                              opacity: value.clamp(0, 1),
+                                              child: Transform.scale(
+                                                scale: .88 + (.12 * value),
+                                                child: child,
+                                              ),
+                                            ),
+                                        child:
+                                            MediaQuery.withClampedTextScaling(
+                                              minScaleFactor: 1,
+                                              maxScaleFactor: 1.2,
+                                              child: item.$2.card,
+                                            ),
+                                      ),
+                                    )
+                                    .toList(),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AppCard extends StatelessWidget {
+  const _AppCard({
+    required this.title,
+    required this.description,
+    required this.icon,
+    required this.color,
+    required this.onTap,
+  });
+  final String title;
+  final String description;
+  final IconData icon;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: color,
+    borderRadius: BorderRadius.circular(30),
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: onTap,
+      hoverColor: Colors.white.withValues(alpha: .13),
+      focusColor: Colors.white.withValues(alpha: .16),
+      borderRadius: BorderRadius.circular(30),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, color: Colors.white, size: 36),
+            const Spacer(),
+            Text(
+              title,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 7),
+            Text(
+              description,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: .86),
+                height: 1.35,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
