@@ -1,7 +1,33 @@
 # Safereen Zone
 
-App Flutter de automações pessoais. Inclui contador e diário com registros
-diários sincronizados por usuário no Cloud Firestore.
+App Flutter de organização pessoal. Inclui uma lista de tarefas reordenável,
+contadores, diário com registros sincronizados por usuário no Cloud Firestore e
+um jogo de Sudoku com níveis de dificuldade.
+
+Na lista de tarefas, arraste o número à esquerda de uma tarefa para mudar sua
+posição. A numeração acompanha automaticamente a nova ordem.
+
+No Sudoku, escolha entre fácil, intermediário e difícil. Cada tabuleiro gerado
+tem uma única solução.
+
+O app também permite agendar alarmes locais no Android. O alarme usa o arquivo
+`assets/android_res/raw/safereen_alarm_v2.mp3`, incluído como recurso Android
+pelo Gradle; no primeiro agendamento, o
+Android pode pedir permissão para notificações e alarmes exatos. O volume e o
+modo Não Perturbe continuam sob controle do sistema.
+
+## Gerar APK no Windows
+
+Neste computador, o caminho do Flutter contém espaços. Execute na raiz do
+projeto após preencher `firebase.json`:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build-apk.ps1
+```
+
+O APK fica em `build/app/outputs/flutter-apk/app-release.apk`.
+O script local `build-apk.ps1` está ignorado pelo Git e passa as configurações
+do Firebase ao Flutter durante a compilação.
 
 ## Firebase
 

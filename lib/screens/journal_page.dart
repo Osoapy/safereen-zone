@@ -29,23 +29,8 @@ class _JournalPageState extends State<JournalPage> {
       '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
   DateTime _day(DateTime date) => DateTime(date.year, date.month, date.day);
 
-  String _formattedDate(DateTime date) {
-    const months = [
-      'janeiro',
-      'fevereiro',
-      'março',
-      'abril',
-      'maio',
-      'junho',
-      'julho',
-      'agosto',
-      'setembro',
-      'outubro',
-      'novembro',
-      'dezembro',
-    ];
-    return '${date.day} de ${months[date.month - 1]} de ${date.year}';
-  }
+  String _formattedDate(DateTime date) =>
+      '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${(date.year % 100).toString().padLeft(2, '0')}';
 
   Future<void> _openEditor({
     DocumentSnapshot<Map<String, dynamic>>? entry,
@@ -413,18 +398,26 @@ class _JournalPageState extends State<JournalPage> {
                               ],
                             ),
                           ),
-                          IconButton(
-                            tooltip: 'Editar registro',
-                            onPressed: () => _openEditor(entry: entry),
-                            icon: const Icon(Icons.edit_outlined),
-                          ),
-                          IconButton(
-                            tooltip: 'Excluir registro',
-                            style: IconButton.styleFrom(
-                              foregroundColor: Colors.redAccent,
-                            ),
-                            onPressed: () => _delete(entry),
-                            icon: const Icon(Icons.delete_outline_rounded),
+                          PopupMenuButton<String>(
+                            tooltip: 'Opções do registro',
+                            icon: const Icon(Icons.more_vert_rounded),
+                            onSelected: (action) {
+                              if (action == 'edit') {
+                                _openEditor(entry: entry);
+                              } else {
+                                _delete(entry);
+                              }
+                            },
+                            itemBuilder: (context) => const [
+                              PopupMenuItem(
+                                value: 'edit',
+                                child: Text('Editar'),
+                              ),
+                              PopupMenuItem(
+                                value: 'delete',
+                                child: Text('Excluir'),
+                              ),
+                            ],
                           ),
                         ],
                       ),

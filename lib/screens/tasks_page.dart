@@ -1,20 +1,22 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import '../services/notification_service.dart';
-import '../theme/app_colors.dart';
 import '../services/user_preferences.dart';
+import '../theme/app_colors.dart';
 
 class TasksPage extends StatefulWidget {
   const TasksPage({super.key});
+
   @override
   State<TasksPage> createState() => _TasksPageState();
 }
 
 class _TasksPageState extends State<TasksPage> {
   late final CollectionReference<Map<String, dynamic>> _tasks;
+  List<QueryDocumentSnapshot<Map<String, dynamic>>> _currentTasks = [];
+  List<String>? _orderOverride;
+  bool _savingChanges = false;
 
   @override
   void initState() {
@@ -23,356 +25,350 @@ class _TasksPageState extends State<TasksPage> {
         .collection('users')
         .doc(FirebaseAuth.instance.currentUser!.uid)
         .collection('tasks');
-    _prepareNotifications();
   }
 
-  Future<void> _prepareNotifications() async {
-    final allowed = await NotificationService.requestPermissions();
-    if (!allowed && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            kIsWeb
-                ? 'O navegador não permite agendar alertas locais com o app fechado.'
-                : 'Autorize notificações e alarmes exatos nas configurações do sistema.',
-          ),
-        ),
-      );
+  List<QueryDocumentSnapshot<Map<String, dynamic>>> _orderedTasks(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> tasks,
+  ) {
+    final ordered = [...tasks];
+    final hasPositions = ordered.every(
+      (task) => task.data()['position'] is num,
+    );
+    if (hasPositions) {
+      ordered.sort((a, b) {
+        final positionA = (a.data()['position'] as num).toInt();
+        final positionB = (b.data()['position'] as num).toInt();
+        final byPosition = positionA.compareTo(positionB);
+        return byPosition != 0 ? byPosition : a.id.compareTo(b.id);
+      });
+    } else {
+      ordered.sort((a, b) {
+        final createdA = a.data()['createdAt'];
+        final createdB = b.data()['createdAt'];
+        if (createdA is Timestamp && createdB is Timestamp) {
+          final byDate = createdB.compareTo(createdA);
+          if (byDate != 0) return byDate;
+        }
+        return a.id.compareTo(b.id);
+      });
     }
-    if (!allowed) return;
-    final snapshot = await _tasks.where('done', isEqualTo: false).get();
-    for (final task in snapshot.docs) {
-      final data = task.data();
-      await NotificationService.scheduleTask(
-        taskId: task.id,
-        title: data['title'] as String? ?? 'Tarefa',
-        reminders: _dates(data['reminders']),
-      );
+
+    final override = _orderOverride;
+    if (override == null) return ordered;
+    final byId = {for (final task in ordered) task.id: task};
+    final reordered = [
+      for (final id in override)
+        if (byId.containsKey(id)) byId.remove(id)!,
+      ...byId.values,
+    ];
+    return reordered;
+  }
+
+  Future<void> _persistOrder(
+    List<DocumentReference<Map<String, dynamic>>> references, {
+    DocumentReference<Map<String, dynamic>>? newTask,
+    String? newTaskTitle,
+  }) async {
+    for (var start = 0; start < references.length; start += 450) {
+      final batch = FirebaseFirestore.instance.batch();
+      final end = start + 450 < references.length
+          ? start + 450
+          : references.length;
+      for (var index = start; index < end; index++) {
+        final reference = references[index];
+        batch.set(reference, {
+          'position': index,
+          'updatedAt': FieldValue.serverTimestamp(),
+          if (reference == newTask) ...{
+            'title': newTaskTitle,
+            'done': false,
+            'createdAt': FieldValue.serverTimestamp(),
+          },
+        }, SetOptions(merge: true));
+      }
+      await batch.commit();
     }
   }
 
-  List<DateTime> _dates(Object? raw) => (raw as List<dynamic>? ?? [])
-      .whereType<Timestamp>()
-      .map((value) => value.toDate())
-      .toList();
+  void _showError(String message, Object error) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('$message: $error')));
+  }
 
   Future<void> _openEditor({
     QueryDocumentSnapshot<Map<String, dynamic>>? task,
   }) async {
-    final data = task?.data();
-    final title = TextEditingController(text: data?['title'] as String? ?? '');
-    final notes = TextEditingController(text: data?['notes'] as String? ?? '');
-    final reminders = _dates(data?['reminders']);
-    var saving = false;
-    await showModalBottomSheet<void>(
+    final controller = TextEditingController(
+      text: task?.data()['title'] as String? ?? '',
+    );
+    final title = await showDialog<String>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.softCream,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
-      ),
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            22,
-            18,
-            22,
-            MediaQuery.viewInsetsOf(context).bottom + 24,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 44,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: AppColors.sand,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 22),
-                Text(
-                  task == null ? 'Nova tarefa' : 'Editar tarefa',
-                  style: const TextStyle(
-                    fontSize: 27,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                TextField(
-                  controller: title,
-                  autofocus: task == null,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    labelText: 'O que precisa ser feito?',
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: notes,
-                  minLines: 2,
-                  maxLines: 5,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    labelText: 'Observações (opcional)',
-                  ),
-                ),
-                const SizedBox(height: 22),
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Notificações',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: () async {
-                        final now = DateTime.now();
-                        final date = await showDatePicker(
-                          context: context,
-                          initialDate: now,
-                          firstDate: DateTime(now.year, now.month, now.day),
-                          lastDate: now.add(const Duration(days: 3650)),
-                        );
-                        if (date == null || !context.mounted) return;
-                        final time = await showTimePicker(
-                          context: context,
-                          initialTime: TimeOfDay.now(),
-                        );
-                        if (time == null) return;
-                        final reminder = DateTime(
-                          date.year,
-                          date.month,
-                          date.day,
-                          time.hour,
-                          time.minute,
-                        );
-                        if (reminder.isAfter(DateTime.now())) {
-                          setSheetState(() {
-                            reminders.add(reminder);
-                            reminders.sort();
-                          });
-                        }
-                      },
-                      icon: const Icon(Icons.add_alarm_rounded),
-                      label: const Text('Adicionar'),
-                    ),
-                  ],
-                ),
-                if (reminders.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 18),
-                    child: Text(
-                      'Adicione vários horários para a mesma tarefa.',
-                      style: TextStyle(color: AppColors.muted),
-                    ),
-                  )
-                else
-                  ...reminders.indexed.map(
-                    (item) => ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(
-                        Icons.notifications_active_outlined,
-                        color: AppColors.orange,
-                      ),
-                      title: Text(_format(item.$2)),
-                      trailing: IconButton(
-                        onPressed: () =>
-                            setSheetState(() => reminders.removeAt(item.$1)),
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                    ),
-                  ),
-                const SizedBox(height: 18),
-                FilledButton.icon(
-                  onPressed: saving
-                      ? null
-                      : () async {
-                          if (title.text.trim().isEmpty) return;
-                          setSheetState(() => saving = true);
-                          final reference = task?.reference ?? _tasks.doc();
-                          await reference.set({
-                            'title': title.text.trim(),
-                            'notes': notes.text.trim(),
-                            'done': data?['done'] as bool? ?? false,
-                            'reminders': reminders
-                                .map(Timestamp.fromDate)
-                                .toList(),
-                            'updatedAt': FieldValue.serverTimestamp(),
-                            if (task == null)
-                              'createdAt': FieldValue.serverTimestamp(),
-                          }, SetOptions(merge: true));
-                          await NotificationService.scheduleTask(
-                            taskId: reference.id,
-                            title: title.text.trim(),
-                            reminders: reminders,
-                          );
-                          if (sheetContext.mounted) Navigator.pop(sheetContext);
-                        },
-                  icon: saving
-                      ? const SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.check_rounded),
-                  label: Text(saving ? 'Salvando…' : 'Salvar tarefa'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.ink,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                  ),
-                ),
-              ],
-            ),
-          ),
+      builder: (dialogContext) => AlertDialog(
+        title: Text(task == null ? 'Nova tarefa' : 'Editar tarefa'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(labelText: 'O que precisa fazer?'),
+          onSubmitted: (value) => Navigator.pop(dialogContext, value.trim()),
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('Salvar'),
+          ),
+        ],
       ),
     );
-    await Future<void>.delayed(const Duration(milliseconds: 450));
-    title.dispose();
-    notes.dispose();
-  }
+    controller.dispose();
+    if (title == null || title.isEmpty) return;
 
-  static String _format(DateTime date) =>
-      '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year} às ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+    try {
+      if (task != null) {
+        await task.reference.update({
+          'title': title,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+        return;
+      }
+
+      final newTask = _tasks.doc();
+      final references = [
+        ..._currentTasks.map((item) => item.reference),
+        newTask,
+      ];
+      setState(() {
+        _savingChanges = true;
+        _orderOverride = [..._currentTasks.map((item) => item.id), newTask.id];
+      });
+      try {
+        await _persistOrder(references, newTask: newTask, newTaskTitle: title);
+      } finally {
+        if (mounted) {
+          setState(() {
+            _savingChanges = false;
+            _orderOverride = null;
+          });
+        }
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _savingChanges = false;
+          _orderOverride = null;
+        });
+      }
+      _showError('Não foi possível salvar a tarefa', error);
+    }
+  }
 
   Future<void> _toggle(
     QueryDocumentSnapshot<Map<String, dynamic>> task,
     bool done,
   ) async {
-    await task.reference.update({
-      'done': done,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
-    if (done) {
-      await NotificationService.cancelTask(task.id);
-    } else {
-      final data = task.data();
-      await NotificationService.scheduleTask(
-        taskId: task.id,
-        title: data['title'] as String? ?? 'Tarefa',
-        reminders: _dates(data['reminders']),
-      );
+    try {
+      await task.reference.update({
+        'done': done,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (error) {
+      _showError('Não foi possível atualizar a tarefa', error);
     }
   }
 
   Future<void> _delete(QueryDocumentSnapshot<Map<String, dynamic>> task) async {
-    if (!await UserPreferences.confirmDelete(context, 'tarefa')) return;
-    await NotificationService.cancelTask(task.id);
-    await task.reference.delete();
+    try {
+      if (!await UserPreferences.confirmDelete(context, 'tarefa')) return;
+      final remaining = _currentTasks
+          .where((item) => item.id != task.id)
+          .toList();
+      setState(() {
+        _savingChanges = true;
+        _orderOverride = remaining.map((item) => item.id).toList();
+      });
+      try {
+        await task.reference.delete();
+        await _persistOrder(remaining.map((item) => item.reference).toList());
+      } finally {
+        if (mounted) {
+          setState(() {
+            _savingChanges = false;
+            _orderOverride = null;
+          });
+        }
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _savingChanges = false;
+          _orderOverride = null;
+        });
+      }
+      _showError('Não foi possível excluir a tarefa', error);
+    }
+  }
+
+  Future<void> _reorder(int oldIndex, int newIndex) async {
+    if (_savingChanges) return;
+    final reordered = [..._currentTasks];
+    final task = reordered.removeAt(oldIndex);
+    reordered.insert(newIndex, task);
+
+    setState(() {
+      _savingChanges = true;
+      _orderOverride = reordered.map((item) => item.id).toList();
+    });
+    try {
+      await _persistOrder(reordered.map((item) => item.reference).toList());
+    } catch (error) {
+      _showError('Não foi possível salvar a nova ordem', error);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _savingChanges = false;
+          _orderOverride = null;
+        });
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Tarefas'),
+      title: const Text('Lista de tarefas'),
       backgroundColor: Colors.transparent,
     ),
     floatingActionButton: FloatingActionButton.extended(
-      onPressed: _openEditor,
+      onPressed: _savingChanges ? null : () => _openEditor(),
       backgroundColor: AppColors.green,
       foregroundColor: Colors.white,
       icon: const Icon(Icons.add_task_rounded),
-      label: const Text('Nova tarefa'),
+      label: const Text('Adicionar tarefa'),
     ),
     body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _tasks.orderBy('createdAt', descending: true).snapshots(),
+      stream: _tasks.snapshots(),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return const Center(
-            child: Text('Não foi possível carregar as tarefas.'),
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                'Não foi possível carregar as tarefas: ${snapshot.error}',
+                textAlign: TextAlign.center,
+              ),
+            ),
           );
         }
         if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
-        final tasks = snapshot.data!.docs;
+        final tasks = _orderedTasks(snapshot.data!.docs);
+        _currentTasks = tasks;
         if (tasks.isEmpty) {
           return const Center(
             child: Text(
-              'Tudo em dia. Crie sua primeira tarefa!',
+              'Sua lista está vazia. Adicione a primeira tarefa!',
               style: TextStyle(color: AppColors.muted),
             ),
           );
         }
+
         return Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
-            child: ListView.separated(
-              padding: const EdgeInsets.fromLTRB(22, 24, 22, 110),
-              itemCount: tasks.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 12),
-              itemBuilder: (context, index) {
-                final task = tasks[index];
-                final data = task.data();
-                final done = data['done'] as bool? ?? false;
-                final reminders = _dates(
-                  data['reminders'],
-                ).where((value) => value.isAfter(DateTime.now())).toList();
-                return AnimatedOpacity(
-                  duration: const Duration(milliseconds: 220),
-                  opacity: done ? .55 : 1,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: AppColors.softCream,
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border.all(color: AppColors.sand),
-                    ),
-                    child: ListTile(
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(22),
-                      ),
-                      hoverColor: AppColors.green.withValues(alpha: .10),
-                      contentPadding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
-                      leading: Checkbox(
-                        value: done,
-                        onChanged: (value) => _toggle(task, value ?? false),
-                      ),
-                      title: Text(
-                        data['title'] as String? ?? 'Tarefa',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          decoration: done ? TextDecoration.lineThrough : null,
-                        ),
-                      ),
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if ((data['notes'] as String? ?? '').isNotEmpty)
-                            Text(
-                              data['notes'] as String,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
+            child: Column(
+              children: [
+                if (_savingChanges) const LinearProgressIndicator(),
+                Expanded(
+                  child: ReorderableListView.builder(
+                    buildDefaultDragHandles: false,
+                    padding: const EdgeInsets.fromLTRB(22, 24, 22, 110),
+                    itemCount: tasks.length,
+                    onReorderItem: _reorder,
+                    itemBuilder: (context, index) {
+                      final task = tasks[index];
+                      final data = task.data();
+                      final done = data['done'] as bool? ?? false;
+                      return Padding(
+                        key: ValueKey(task.id),
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: AppColors.softCream,
+                            borderRadius: BorderRadius.circular(22),
+                            border: Border.all(color: AppColors.sand),
+                          ),
+                          child: ListTile(
+                            contentPadding: const EdgeInsets.fromLTRB(
+                              12,
+                              4,
+                              4,
+                              4,
                             ),
-                          if (reminders.isNotEmpty)
-                            Text(
-                              '${reminders.length} alerta(s) · próximo: ${_format(reminders.first)}',
-                              style: const TextStyle(
-                                color: AppColors.orange,
-                                fontSize: 12,
+                            leading: ReorderableDelayedDragStartListener(
+                              index: index,
+                              child: CircleAvatar(
+                                backgroundColor: AppColors.green.withValues(
+                                  alpha: .16,
+                                ),
+                                foregroundColor: AppColors.ink,
+                                child: Text(
+                                  '${index + 1}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               ),
                             ),
-                        ],
-                      ),
-                      onTap: () => _openEditor(task: task),
-                      trailing: IconButton(
-                        tooltip: 'Excluir tarefa',
-                        style: IconButton.styleFrom(
-                          foregroundColor: Colors.redAccent,
+                            title: Text(
+                              data['title'] as String? ?? 'Tarefa',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                decoration: done
+                                    ? TextDecoration.lineThrough
+                                    : null,
+                                color: done ? AppColors.muted : AppColors.ink,
+                              ),
+                            ),
+                            onTap: _savingChanges
+                                ? null
+                                : () => _openEditor(task: task),
+                            trailing: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Checkbox(
+                                  value: done,
+                                  onChanged: _savingChanges
+                                      ? null
+                                      : (value) =>
+                                            _toggle(task, value ?? false),
+                                ),
+                                IconButton(
+                                  tooltip: 'Excluir tarefa',
+                                  onPressed: _savingChanges
+                                      ? null
+                                      : () => _delete(task),
+                                  color: Colors.redAccent,
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                        onPressed: () => _delete(task),
-                        icon: const Icon(Icons.delete_outline_rounded),
-                      ),
-                    ),
+                      );
+                    },
                   ),
-                );
-              },
+                ),
+              ],
             ),
           ),
         );

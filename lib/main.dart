@@ -5,11 +5,9 @@ import 'package:flutter/material.dart';
 
 import 'app.dart';
 import 'firebase_config.dart';
-import 'services/notification_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await NotificationService.initialize();
 
   Object? firebaseError;
   if (FirebaseConfig.isConfigured) {

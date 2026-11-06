@@ -39,9 +39,9 @@ dependencies:
   cloud_firestore: ^6.8.0
   google_fonts: ^8.2.1
   image_picker: ^1.2.3
-  flutter_local_notifications: ^22.3.0
-  timezone: ^0.11.1
-  flutter_timezone: ^5.1.0
+  flutter_local_notifications: ^22.3.3
+  timezone: ^0.11.2
+  flutter_timezone: ^5.1.1
 
 dev_dependencies:
   flutter_test:
@@ -54,10 +54,6 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
   flutter_launcher_icons: ^0.14.4
-
-dependency_overrides:
-  flutter_local_notifications_windows:
-    path: third_party/flutter_local_notifications_windows
 
 flutter_launcher_icons:
   image_path: assets/logo.png
@@ -76,6 +72,10 @@ flutter_launcher_icons:
   macos:
     generate: true
     image_path: assets/logo.png
+
+dependency_overrides:
+  flutter_local_notifications_windows:
+    path: third_party/flutter_local_notifications_windows
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

@@ -33,8 +33,8 @@ class SettingsPage extends StatelessWidget {
                       UserPreferences.set('showCounters', value),
                 ),
                 _SettingSwitch(
-                  icon: Icons.notifications_active_rounded,
-                  title: 'Tarefas',
+                  icon: Icons.format_list_numbered_rounded,
+                  title: 'Lista de tarefas',
                   value: UserPreferences.value(data, 'showTasks'),
                   onChanged: (value) => UserPreferences.set('showTasks', value),
                 ),
@@ -44,6 +44,20 @@ class SettingsPage extends StatelessWidget {
                   value: UserPreferences.value(data, 'showJournal'),
                   onChanged: (value) =>
                       UserPreferences.set('showJournal', value),
+                ),
+                _SettingSwitch(
+                  icon: Icons.grid_on_rounded,
+                  title: 'Sudoku',
+                  value: UserPreferences.value(data, 'showSudoku'),
+                  onChanged: (value) =>
+                      UserPreferences.set('showSudoku', value),
+                ),
+                _SettingSwitch(
+                  icon: Icons.alarm_rounded,
+                  title: 'Alarmes',
+                  value: UserPreferences.value(data, 'showAlarms'),
+                  onChanged: (value) =>
+                      UserPreferences.set('showAlarms', value),
                 ),
                 const SizedBox(height: 26),
                 const _SectionTitle('Contadores'),

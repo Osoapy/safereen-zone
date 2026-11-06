@@ -12,6 +12,8 @@ import 'counter_page.dart';
 import 'journal_page.dart';
 import 'tasks_page.dart';
 import 'settings_page.dart';
+import 'sudoku_page.dart';
+import 'alarms_page.dart';
 
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
@@ -73,46 +75,47 @@ class _MainShellState extends State<MainShell> {
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(22, 18, 22, 8),
               sliver: SliverToBoxAdapter(
-                child: Row(
+                child: Column(
                   children: [
-                    const Flexible(child: BrandMark(compact: true)),
-                    const SizedBox(width: 18),
-                    Expanded(
-                      flex: 2,
-                      child: TextField(
-                        controller: _search,
-                        onChanged: (value) =>
-                            setState(() => _query = value.trim().toLowerCase()),
-                        decoration: InputDecoration(
-                          hintText: 'Pesquisar apps',
-                          prefixIcon: const Icon(Icons.search_rounded),
-                          suffixIcon: _query.isEmpty
-                              ? null
-                              : IconButton(
-                                  tooltip: 'Limpar pesquisa',
-                                  onPressed: () {
-                                    _search.clear();
-                                    setState(() => _query = '');
-                                  },
-                                  icon: const Icon(Icons.close_rounded),
-                                ),
-                          isDense: true,
+                    Row(
+                      children: [
+                        const Expanded(child: BrandMark(compact: true)),
+                        const SizedBox(width: 12),
+                        Tooltip(
+                          message: email.isNotEmpty ? email : 'Minha conta',
+                          child: InkWell(
+                            onTap: _openAccount,
+                            borderRadius: BorderRadius.circular(99),
+                            child: CircleAvatar(
+                              backgroundColor: AppColors.purple,
+                              foregroundColor: Colors.white,
+                              backgroundImage: _avatarBytes != null
+                                  ? MemoryImage(_avatarBytes!)
+                                  : const AssetImage('assets/user.png'),
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    Tooltip(
-                      message: email.isNotEmpty ? email : 'Minha conta',
-                      child: InkWell(
-                        onTap: _openAccount,
-                        borderRadius: BorderRadius.circular(99),
-                        child: CircleAvatar(
-                          backgroundColor: AppColors.purple,
-                          foregroundColor: Colors.white,
-                          backgroundImage: _avatarBytes != null
-                              ? MemoryImage(_avatarBytes!)
-                              : const AssetImage('assets/user.png'),
-                        ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _search,
+                      onChanged: (value) =>
+                          setState(() => _query = value.trim().toLowerCase()),
+                      decoration: InputDecoration(
+                        hintText: 'Pesquisar apps',
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon: _query.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'Limpar pesquisa',
+                                onPressed: () {
+                                  _search.clear();
+                                  setState(() => _query = '');
+                                },
+                                icon: const Icon(Icons.close_rounded),
+                              ),
+                        isDense: true,
                       ),
                     ),
                   ],
@@ -120,7 +123,7 @@ class _MainShellState extends State<MainShell> {
               ),
             ),
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(22, 38, 22, 28),
+              padding: const EdgeInsets.fromLTRB(22, 16, 22, 28),
               sliver: SliverToBoxAdapter(
                 child: Center(
                   child: ConstrainedBox(
@@ -162,7 +165,6 @@ class _MainShellState extends State<MainShell> {
                                       description:
                                           'Crie e acompanhe tudo que importa para você.',
                                       icon: Icons.add_chart_rounded,
-                                      color: AppColors.orange,
                                       onTap: () => Navigator.push(
                                         context,
                                         MaterialPageRoute(
@@ -176,13 +178,12 @@ class _MainShellState extends State<MainShell> {
                                   'showTasks',
                                 ))
                                   (
-                                    key: 'tarefas notificações lembretes',
+                                    key: 'lista de tarefas tarefas ordenar',
                                     card: _AppCard(
-                                      title: 'Tarefas',
+                                      title: 'Lista de tarefas',
                                       description:
-                                          'Organize pendências e agende vários lembretes.',
-                                      icon: Icons.notifications_active_rounded,
-                                      color: AppColors.green,
+                                          'Organize e reordene tarefas com números automáticos.',
+                                      icon: Icons.format_list_numbered_rounded,
                                       onTap: () => Navigator.push(
                                         context,
                                         MaterialPageRoute(
@@ -202,11 +203,48 @@ class _MainShellState extends State<MainShell> {
                                       description:
                                           'Registre seus dias, pensamentos e moods.',
                                       icon: Icons.auto_stories_rounded,
-                                      color: AppColors.purple,
                                       onTap: () => Navigator.push(
                                         context,
                                         MaterialPageRoute(
                                           builder: (_) => const JournalPage(),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                if (UserPreferences.value(
+                                  settings,
+                                  'showSudoku',
+                                ))
+                                  (
+                                    key: 'sudoku números jogo quebra cabeça',
+                                    card: _AppCard(
+                                      title: 'Sudoku',
+                                      description:
+                                          'Gere desafios novos em três níveis de dificuldade.',
+                                      icon: Icons.grid_on_rounded,
+                                      onTap: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => const SudokuPage(),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                if (UserPreferences.value(
+                                  settings,
+                                  'showAlarms',
+                                ))
+                                  (
+                                    key: 'alarmes despertador música',
+                                    card: _AppCard(
+                                      title: 'Alarmes',
+                                      description:
+                                          'Agende alarmes com sua música personalizada.',
+                                      icon: Icons.alarm_rounded,
+                                      onTap: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => const AlarmsPage(),
                                         ),
                                       ),
                                     ),
@@ -218,7 +256,6 @@ class _MainShellState extends State<MainShell> {
                                     description:
                                         'Personalize os apps e suas preferências.',
                                     icon: Icons.tune_rounded,
-                                    color: AppColors.ink,
                                     onTap: () => Navigator.push(
                                       context,
                                       MaterialPageRoute(
@@ -266,7 +303,9 @@ class _MainShellState extends State<MainShell> {
                                             MediaQuery.withClampedTextScaling(
                                               minScaleFactor: 1,
                                               maxScaleFactor: 1.2,
-                                              child: item.$2.card,
+                                              child: item.$2.card.atPosition(
+                                                item.$1,
+                                              ),
                                             ),
                                       ),
                                     )
@@ -293,18 +332,32 @@ class _AppCard extends StatelessWidget {
     required this.title,
     required this.description,
     required this.icon,
-    required this.color,
     required this.onTap,
+    this.position = 0,
   });
+  static const _palette = [
+    AppColors.orange,
+    AppColors.green,
+    AppColors.purple,
+    AppColors.ink,
+  ];
   final String title;
   final String description;
   final IconData icon;
-  final Color color;
   final VoidCallback onTap;
+  final int position;
+
+  _AppCard atPosition(int index) => _AppCard(
+    title: title,
+    description: description,
+    icon: icon,
+    onTap: onTap,
+    position: index,
+  );
 
   @override
   Widget build(BuildContext context) => Material(
-    color: color,
+    color: _palette[position % _palette.length],
     borderRadius: BorderRadius.circular(30),
     clipBehavior: Clip.antiAlias,
     child: InkWell(
