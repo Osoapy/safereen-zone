@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'app.dart';
 import 'firebase_config.dart';
+import 'services/alarm_ringing.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,4 +23,5 @@ Future<void> main() async {
   }
 
   runApp(SafereenApp(firebaseError: firebaseError));
+  AlarmRinging.initialize();
 }

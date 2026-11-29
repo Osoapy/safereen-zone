@@ -7,10 +7,20 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
+/// Alarmes locais.
+///
+/// No Android o agendamento é nativo (canal `safereen/alarm`): usa
+/// AlarmManager.setAlarmClock() e um serviço em primeiro plano que toca no
+/// stream de ALARME (USAGE_ALARM), para funcionar no Não Perturbe
+/// "somente alarmes", no modo silencioso e com o volume de mídia zerado.
+/// Nas outras plataformas continua via flutter_local_notifications.
 abstract final class AlarmService {
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
+  static const _native = MethodChannel('safereen/alarm');
   static bool _initialized = false;
+
+  static bool get _isAndroid => !kIsWeb && Platform.isAndroid;
 
   static Future<void> initialize() async {
     if (_initialized || kIsWeb) return;
@@ -46,7 +56,9 @@ abstract final class AlarmService {
       final notifications =
           await android.requestNotificationsPermission() ?? false;
       if (!notifications) return false;
-      return await android.requestExactAlarmsPermission() ?? false;
+      if (await canScheduleExactAlarms()) return true;
+      await _native.invokeMethod('openExactAlarmSettings');
+      return false;
     }
 
     if (Platform.isIOS) {
@@ -68,6 +80,47 @@ abstract final class AlarmService {
     }
 
     return true;
+  }
+
+  static Future<bool> canScheduleExactAlarms() async =>
+      !_isAndroid ||
+      (await _native.invokeMethod<bool>('canScheduleExactAlarms') ?? false);
+
+  /// Android 14+: abrir a tela do alarme por cima da tela de bloqueio exige
+  /// a permissão "notificações em tela cheia".
+  static Future<bool> canUseFullScreen() async =>
+      !_isAndroid ||
+      (await _native.invokeMethod<bool>('canUseFullScreenIntent') ?? true);
+
+  static Future<void> openFullScreenSettings() =>
+      _native.invokeMethod('openFullScreenIntentSettings');
+
+  /// Reagenda no aparelho os alarmes salvos na conta. Chamado ao abrir o app:
+  /// cobre celular novo, reinstalação e a migração do agendamento antigo.
+  static Future<void> syncAll(Iterable<Map<String, dynamic>> alarms) async {
+    if (!_isAndroid) return;
+    await initialize();
+    // Versões antigas agendavam pelo plugin, com som de notificação.
+    await _plugin.cancelAll();
+    if (!await canScheduleExactAlarms()) return;
+    for (final data in alarms) {
+      final id = data['notificationId'] as int?;
+      final dateTime = data['scheduledAt'] as DateTime?;
+      final repeatDays = (data['repeatDays'] as List<dynamic>? ?? const [])
+          .cast<int>();
+      if (id == null || dateTime == null || data['enabled'] != true) continue;
+      if (repeatDays.isEmpty && !dateTime.isAfter(DateTime.now())) continue;
+      try {
+        await schedule(
+          id: id,
+          title: data['title'] as String? ?? 'Alarme',
+          dateTime: dateTime,
+          repeatDays: repeatDays,
+        );
+      } catch (_) {
+        // Um alarme com dados inválidos não impede os outros.
+      }
+    }
   }
 
   static Future<void> schedule({
@@ -136,6 +189,15 @@ abstract final class AlarmService {
     DateTimeComponents? repeat,
     bool useCustomSound = true,
   }) async {
+    if (_isAndroid) {
+      await _native.invokeMethod('schedule', {
+        'id': id,
+        'title': title,
+        'triggerAt': dateTime.millisecondsSinceEpoch,
+        'weekly': repeat != null,
+      });
+      return;
+    }
     try {
       await _plugin.zonedSchedule(
         id: id,
@@ -205,6 +267,14 @@ abstract final class AlarmService {
   static Future<void> cancel(int id, {List<int> repeatDays = const []}) async {
     if (kIsWeb) return;
     await initialize();
+    if (_isAndroid) {
+      for (final target in repeatDays.isEmpty
+          ? [id]
+          : [for (final day in repeatDays) id + day]) {
+        await _native.invokeMethod('cancel', {'id': target});
+      }
+      return;
+    }
     if (repeatDays.isEmpty) {
       await _plugin.cancel(id: id);
     } else {

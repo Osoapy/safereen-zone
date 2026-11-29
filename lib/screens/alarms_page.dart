@@ -20,6 +20,19 @@ class _AlarmsPageState extends State<AlarmsPage> {
   static const _weekdays = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
   late final CollectionReference<Map<String, dynamic>> _alarms;
   bool _saving = false;
+  bool _fullScreenAllowed = true;
+  AppLifecycleListener? _lifecycle;
+
+  Future<void> _refreshFullScreen() async {
+    final allowed = await AlarmService.canUseFullScreen();
+    if (mounted) setState(() => _fullScreenAllowed = allowed);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -34,6 +47,8 @@ class _AlarmsPageState extends State<AlarmsPage> {
   Future<void> _initialize() async {
     try {
       await AlarmService.initialize();
+      _lifecycle = AppLifecycleListener(onResume: _refreshFullScreen);
+      if (!kIsWeb) await _refreshFullScreen();
     } catch (error) {
       _showMessage('Não foi possível inicializar os alarmes: $error');
     }
@@ -354,11 +369,36 @@ class _AlarmsPageState extends State<AlarmsPage> {
         Padding(
           padding: const EdgeInsets.fromLTRB(22, 8, 22, 12),
           child: Text(
-            'Os alarmes tocam a música escolhida. O volume e o modo Não Perturbe são controlados pelo Android.',
+            'Os alarmes tocam pelo volume de ALARME do Android: funcionam no modo silencioso e no Não Perturbe "somente alarmes".',
             style: const TextStyle(color: AppColors.muted),
             textAlign: TextAlign.center,
           ),
         ),
+        if (!_fullScreenAllowed)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 12),
+            child: Material(
+              color: AppColors.orange.withValues(alpha: .12),
+              borderRadius: BorderRadius.circular(20),
+              child: ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                leading: const Icon(
+                  Icons.screen_lock_portrait_rounded,
+                  color: AppColors.orange,
+                ),
+                title: const Text('Permitir tela cheia'),
+                subtitle: const Text(
+                  'Para o alarme abrir por cima da tela de bloqueio.',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () async {
+                  await AlarmService.openFullScreenSettings();
+                },
+              ),
+            ),
+          ),
         Expanded(
           child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: _alarms.orderBy('scheduledAt').snapshots(),

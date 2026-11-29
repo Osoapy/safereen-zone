@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../widgets/brand_mark.dart';
 import '../widgets/update_dialog.dart';
+import '../services/alarm_service.dart';
 import '../services/user_preferences.dart';
 import 'account_page.dart';
 import 'counter_page.dart';
@@ -31,6 +32,7 @@ class _MainShellState extends State<MainShell> {
   void initState() {
     super.initState();
     _loadAvatar();
+    _syncAlarms();
     if (kReleaseMode) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => UpdatePrompt.checkOnLaunch(context),
@@ -53,6 +55,29 @@ class _MainShellState extends State<MainShell> {
         .get();
     final bytes = (profile.data()?['avatar'] as Blob?)?.bytes;
     if (mounted) setState(() => _avatarBytes = bytes);
+  }
+
+  /// Garante que os alarmes da conta estão agendados neste aparelho.
+  Future<void> _syncAlarms() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || kIsWeb) return;
+    try {
+      final alarms = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .collection('alarms')
+          .get();
+      await AlarmService.syncAll(
+        alarms.docs.map(
+          (doc) => {
+            ...doc.data(),
+            'scheduledAt': (doc.data()['scheduledAt'] as Timestamp?)?.toDate(),
+          },
+        ),
+      );
+    } catch (_) {
+      // Sem rede: os alarmes já agendados continuam valendo.
+    }
   }
 
   Future<void> _openAccount() async {

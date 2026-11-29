@@ -12,9 +12,20 @@ tem uma única solução.
 
 O app também permite agendar alarmes locais no Android. O alarme usa o arquivo
 `assets/android_res/raw/safereen_alarm_v2.mp3`, incluído como recurso Android
-pelo Gradle; no primeiro agendamento, o
-Android pode pedir permissão para notificações e alarmes exatos. O volume e o
-modo Não Perturbe continuam sob controle do sistema.
+pelo Gradle. Ele é agendado com `AlarmManager.setAlarmClock()` e toca num
+serviço em primeiro plano pelo **stream de alarme** (`USAGE_ALARM`): só o volume
+de alarme controla o som, e ele toca no modo silencioso/vibrar, com o volume de
+mídia zerado e no Não Perturbe em "somente alarmes". Para quando você dispensa
+(ou adia 10 min) na tela cheia ou na notificação.
+
+### Testar o alarme
+
+1. Crie um alarme para daqui a 2 minutos e bloqueie a tela.
+2. Ative **Não Perturbe** com exceção só para **Alarmes**, coloque o celular no
+   **silencioso** e zere o **volume de mídia** (deixe o de alarme alto).
+3. O alarme deve tocar, vibrar e abrir a tela cheia sobre a tela de bloqueio.
+4. No Android 14+, se a tela cheia não abrir, toque em **Permitir tela cheia**
+   na tela de Alarmes.
 
 ## Gerar APK no Windows
 

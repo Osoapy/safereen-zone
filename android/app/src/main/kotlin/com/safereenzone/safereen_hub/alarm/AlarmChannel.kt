@@ -1,0 +1,109 @@
+package com.safereenzone.safereen_hub.alarm
+
+import android.app.Activity
+import android.app.NotificationManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+
+/** Ponte Dart <-> alarmes nativos (canal "safereen/alarm"). */
+class AlarmChannel(
+    private val activity: Activity,
+    messenger: BinaryMessenger,
+    private val onStopped: () -> Unit,
+) : MethodChannel.MethodCallHandler, AlarmBus.Listener {
+
+    private val channel = MethodChannel(messenger, CHANNEL).also { it.setMethodCallHandler(this) }
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        try {
+            when (call.method) {
+                "schedule" -> {
+                    if (!AlarmScheduler.canScheduleExact(activity)) {
+                        return result.error("exact_alarm_denied", "Permissão de alarme exato negada", null)
+                    }
+                    AlarmScheduler.schedule(
+                        activity,
+                        StoredAlarm(
+                            id = call.argument<Int>("id")!!,
+                            title = call.argument<String>("title") ?: "Alarme",
+                            triggerAt = call.argument<Number>("triggerAt")!!.toLong(),
+                            weekly = call.argument<Boolean>("weekly") ?: false,
+                        ),
+                    )
+                    result.success(null)
+                }
+                "cancel" -> {
+                    val id = call.argument<Int>("id")!!
+                    AlarmScheduler.cancel(activity, id)
+                    AlarmScheduler.cancel(activity, AlarmRingingService.snoozeId(id))
+                    result.success(null)
+                }
+                "canScheduleExactAlarms" -> result.success(AlarmScheduler.canScheduleExact(activity))
+                "openExactAlarmSettings" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        activity.startActivity(
+                            Intent(
+                                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                Uri.parse("package:${activity.packageName}"),
+                            ),
+                        )
+                    }
+                    result.success(null)
+                }
+                "canUseFullScreenIntent" -> result.success(canUseFullScreenIntent())
+                "openFullScreenIntentSettings" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        activity.startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                Uri.parse("package:${activity.packageName}"),
+                            ),
+                        )
+                    }
+                    result.success(null)
+                }
+                "getRinging" -> result.success(
+                    AlarmRingingService.current?.let { mapOf("id" to it.first, "title" to it.second) },
+                )
+                "dismiss" -> {
+                    AlarmRingingService.dismiss(activity)
+                    result.success(null)
+                }
+                "snooze" -> {
+                    AlarmRingingService.snooze(activity, call.argument<Int>("minutes") ?: 10)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        } catch (error: Exception) {
+            result.error("alarm_error", error.message, null)
+        }
+    }
+
+    private fun canUseFullScreenIntent(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return true
+        return activity.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+    }
+
+    override fun onRinging(id: Int, title: String) {
+        activity.runOnUiThread {
+            channel.invokeMethod("ringing", mapOf("id" to id, "title" to title))
+        }
+    }
+
+    override fun onStopped() {
+        activity.runOnUiThread {
+            channel.invokeMethod("stopped", null)
+            onStopped()
+        }
+    }
+
+    companion object {
+        const val CHANNEL = "safereen/alarm"
+    }
+}

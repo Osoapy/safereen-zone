@@ -1,0 +1,304 @@
+package com.safereenzone.safereen_hub.alarm
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import com.safereenzone.safereen_hub.MainActivity
+import com.safereenzone.safereen_hub.R
+
+/**
+ * Toca o alarme em primeiro plano.
+ *
+ * O som usa USAGE_ALARM + CONTENT_TYPE_SONIFICATION, ou seja, sai pelo stream
+ * de ALARME: só o volume de alarme do Android controla, o modo silencioso/vibrar
+ * e o volume de mídia não afetam, e o Não Perturbe em "somente alarmes" deixa
+ * tocar. O som fica em loop até o usuário dispensar (ou adiar).
+ */
+class AlarmRingingService : Service() {
+    private var player: MediaPlayer? = null
+    private var vibrator: Vibrator? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var focusRequest: AudioFocusRequest? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_DISMISS -> stopRinging()
+            ACTION_SNOOZE -> {
+                current?.let { ringing ->
+                    val minutes = intent.getIntExtra(EXTRA_SNOOZE_MINUTES, DEFAULT_SNOOZE_MINUTES)
+                    AlarmScheduler.schedule(
+                        this,
+                        StoredAlarm(
+                            id = snoozeId(ringing.first),
+                            title = ringing.second,
+                            triggerAt = System.currentTimeMillis() + minutes * 60_000L,
+                            weekly = false,
+                        ),
+                    )
+                }
+                stopRinging()
+            }
+            ACTION_RING -> {
+                val id = intent.getIntExtra(AlarmReceiver.EXTRA_ID, 0)
+                val title = intent.getStringExtra(AlarmReceiver.EXTRA_TITLE) ?: "Alarme"
+                startRinging(id, title)
+            }
+            else -> if (current == null) stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun startRinging(id: Int, title: String) {
+        current = id to title
+        ServiceCompat.startForeground(
+            this,
+            NOTIFICATION_ID,
+            buildNotification(id, title),
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            } else {
+                0
+            },
+        )
+        acquireWakeLock()
+        if (player == null) startSound()
+        if (vibrator == null) startVibration()
+        AlarmBus.ringing(id, title)
+    }
+
+    private fun stopRinging() {
+        current = null
+        player?.runCatching { stop(); release() }
+        player = null
+        vibrator?.cancel()
+        vibrator = null
+        abandonFocus()
+        wakeLock?.takeIf { it.isHeld }?.release()
+        wakeLock = null
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+        AlarmBus.stopped()
+    }
+
+    override fun onDestroy() {
+        if (current != null) stopRinging()
+        super.onDestroy()
+    }
+
+    private fun startSound() {
+        val attributes = alarmAudioAttributes()
+        requestFocus(attributes)
+        val candidates = listOfNotNull(
+            Uri.parse("android.resource://$packageName/${R.raw.safereen_alarm_v2}"),
+            RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM),
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+        )
+        for (uri in candidates) {
+            try {
+                player = MediaPlayer().apply {
+                    setAudioAttributes(attributes)
+                    setWakeMode(this@AlarmRingingService, PowerManager.PARTIAL_WAKE_LOCK)
+                    setDataSource(this@AlarmRingingService, uri)
+                    isLooping = true
+                    prepare()
+                    start()
+                }
+                return
+            } catch (_: Exception) {
+                player?.release()
+                player = null
+            }
+        }
+    }
+
+    private fun startVibration() {
+        val vib = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        }
+        if (!vib.hasVibrator()) return
+        vibrator = vib
+        val pattern = longArrayOf(0, 700, 500, 700, 1200)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            vib.vibrate(
+                VibrationEffect.createWaveform(pattern, 0),
+                VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM),
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            @Suppress("DEPRECATION")
+            vib.vibrate(VibrationEffect.createWaveform(pattern, 0), alarmAudioAttributes())
+        } else {
+            @Suppress("DEPRECATION")
+            vib.vibrate(pattern, 0)
+        }
+    }
+
+    private fun requestFocus(attributes: AudioAttributes) {
+        val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(attributes)
+                .setOnAudioFocusChangeListener { /* alarme não pausa por foco */ }
+                .build()
+                .also { audio.requestAudioFocus(it) }
+        } else {
+            @Suppress("DEPRECATION")
+            audio.requestAudioFocus(null, AudioManager.STREAM_ALARM, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+        }
+    }
+
+    private fun abandonFocus() {
+        val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focusRequest?.let { audio.abandonAudioFocusRequest(it) }
+        } else {
+            @Suppress("DEPRECATION")
+            audio.abandonAudioFocus(null)
+        }
+        focusRequest = null
+    }
+
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "safereen:alarm").apply {
+            setReferenceCounted(false)
+            acquire(WAKE_LOCK_TIMEOUT_MS)
+        }
+    }
+
+    private fun buildNotification(id: Int, title: String): Notification {
+        ensureChannel(this)
+        val fullScreen = PendingIntent.getActivity(
+            this,
+            id,
+            Intent(this, MainActivity::class.java)
+                .setAction(ACTION_SHOW_ALARM)
+                .putExtra(AlarmReceiver.EXTRA_ID, id)
+                .putExtra(AlarmReceiver.EXTRA_TITLE, title)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_alarm)
+            .setColor(0xFFFA7B32.toInt())
+            .setContentTitle(title)
+            .setContentText("Toque para abrir o alarme")
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setSilent(true) // o som vem do serviço, no stream de alarme
+            .setFullScreenIntent(fullScreen, true)
+            .setContentIntent(fullScreen)
+            .setDeleteIntent(serviceIntent(ACTION_DISMISS, 1))
+            .addAction(0, "Adiar 10 min", serviceIntent(ACTION_SNOOZE, 2))
+            .addAction(0, "Dispensar", serviceIntent(ACTION_DISMISS, 3))
+            .build()
+    }
+
+    private fun serviceIntent(action: String, requestCode: Int): PendingIntent =
+        PendingIntent.getService(
+            this,
+            requestCode,
+            Intent(this, AlarmRingingService::class.java).setAction(action),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    companion object {
+        const val ACTION_RING = "com.safereenzone.safereen_hub.ALARM_RING"
+        const val ACTION_DISMISS = "com.safereenzone.safereen_hub.ALARM_DISMISS"
+        const val ACTION_SNOOZE = "com.safereenzone.safereen_hub.ALARM_SNOOZE"
+        const val ACTION_SHOW_ALARM = "com.safereenzone.safereen_hub.ALARM_SHOW"
+        const val EXTRA_SNOOZE_MINUTES = "snooze_minutes"
+        const val CHANNEL_ID = "safereen_alarm_ringing_v3"
+        private const val NOTIFICATION_ID = 7_331
+        private const val DEFAULT_SNOOZE_MINUTES = 10
+        private const val WAKE_LOCK_TIMEOUT_MS = 60 * 60 * 1000L
+
+        /** Alarme tocando agora (id, título), ou null. */
+        @Volatile
+        var current: Pair<Int, String>? = null
+            private set
+
+        /** Ids de soneca são negativos para não colidir com os alarmes do Firestore. */
+        fun snoozeId(id: Int): Int = if (id > 0) -id else id
+
+        fun alarmAudioAttributes(): AudioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
+        fun ensureChannel(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            val manager = context.getSystemService(NotificationManager::class.java)
+            if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+            val channel = NotificationChannel(CHANNEL_ID, "Alarmes tocando", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Tela cheia e controles do alarme. O som toca pelo volume de alarme."
+                // O som NÃO sai da notificação: o serviço toca em loop no stream
+                // de alarme (USAGE_ALARM). Som no canal tocaria em dobro e só uma vez.
+                setSound(null, null)
+                enableVibration(false)
+                setBypassDnd(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            manager.createNotificationChannel(channel)
+            // Canais antigos (som de notificação) não são mais usados.
+            manager.deleteNotificationChannel("safereen_alarm_channel_v2")
+            manager.deleteNotificationChannel("safereen_alarm_default_channel")
+        }
+
+        fun dismiss(context: Context) {
+            context.startService(
+                Intent(context, AlarmRingingService::class.java).setAction(ACTION_DISMISS),
+            )
+        }
+
+        fun snooze(context: Context, minutes: Int) {
+            context.startService(
+                Intent(context, AlarmRingingService::class.java)
+                    .setAction(ACTION_SNOOZE)
+                    .putExtra(EXTRA_SNOOZE_MINUTES, minutes),
+            )
+        }
+    }
+}
+
+/** Avisa a Activity (se aberta) que um alarme começou ou parou. */
+object AlarmBus {
+    var listener: Listener? = null
+
+    interface Listener {
+        fun onRinging(id: Int, title: String)
+        fun onStopped()
+    }
+
+    fun ringing(id: Int, title: String) = listener?.onRinging(id, title)
+    fun stopped() = listener?.onStopped()
+}

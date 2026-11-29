@@ -6,6 +6,7 @@ import 'firebase_config.dart';
 import 'screens/auth_page.dart';
 import 'screens/firebase_setup_page.dart';
 import 'screens/main_shell.dart';
+import 'services/alarm_ringing.dart';
 import 'theme/app_colors.dart';
 
 class SafereenApp extends StatelessWidget {
@@ -22,6 +23,7 @@ class SafereenApp extends StatelessWidget {
     );
 
     return MaterialApp(
+      navigatorKey: AlarmRinging.navigatorKey,
       title: 'Safereen Zone',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
