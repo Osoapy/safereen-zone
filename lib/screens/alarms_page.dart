@@ -21,6 +21,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
   late final CollectionReference<Map<String, dynamic>> _alarms;
   bool _saving = false;
   bool _fullScreenAllowed = true;
+  String? _customSound;
   AppLifecycleListener? _lifecycle;
 
   Future<void> _refreshFullScreen() async {
@@ -48,9 +49,54 @@ class _AlarmsPageState extends State<AlarmsPage> {
     try {
       await AlarmService.initialize();
       _lifecycle = AppLifecycleListener(onResume: _refreshFullScreen);
-      if (!kIsWeb) await _refreshFullScreen();
+      if (!kIsWeb) {
+        await _refreshFullScreen();
+        final sound = await AlarmService.customSoundName();
+        if (mounted) setState(() => _customSound = sound);
+      }
     } catch (error) {
       _showMessage('Não foi possível inicializar os alarmes: $error');
+    }
+  }
+
+  Future<void> _chooseSound() async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppColors.softCream,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.folder_open_rounded),
+              title: const Text('Escolher arquivo do celular'),
+              subtitle: const Text('MP3, M4A, OGG, WAV…'),
+              onTap: () => Navigator.pop(context, 'pick'),
+            ),
+            if (_customSound != null)
+              ListTile(
+                leading: const Icon(Icons.restore_rounded),
+                title: const Text('Voltar ao som padrão'),
+                onTap: () => Navigator.pop(context, 'default'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (action == null) return;
+    try {
+      if (action == 'pick') {
+        final name = await AlarmService.pickCustomSound();
+        if (name == null) return;
+        if (mounted) setState(() => _customSound = name);
+        _showMessage('Os alarmes vão tocar "$name".');
+      } else {
+        await AlarmService.clearCustomSound();
+        if (mounted) setState(() => _customSound = null);
+        _showMessage('Os alarmes voltaram ao som padrão.');
+      }
+    } catch (error) {
+      _showMessage('Não foi possível usar esse arquivo: $error');
     }
   }
 
@@ -93,7 +139,20 @@ class _AlarmsPageState extends State<AlarmsPage> {
     );
   }
 
-  Future<void> _createAlarm() async {
+  /// Próximo horário futuro com a mesma hora/minuto (hoje ou amanhã).
+  static DateTime _nextAt(DateTime time) {
+    final now = DateTime.now();
+    var next = DateTime(now.year, now.month, now.day, time.hour, time.minute);
+    if (!next.isAfter(now)) {
+      next = DateTime(now.year, now.month, now.day + 1, time.hour, time.minute);
+    }
+    return next;
+  }
+
+  /// Cria um alarme ou edita um existente (inclusive os que já passaram).
+  Future<void> _openEditor([
+    QueryDocumentSnapshot<Map<String, dynamic>>? existing,
+  ]) async {
     if (kIsWeb) {
       _showMessage('Alarmes locais estão disponíveis no aplicativo Android.');
       return;
@@ -107,9 +166,20 @@ class _AlarmsPageState extends State<AlarmsPage> {
       return;
     }
 
-    final title = TextEditingController(text: 'Alarme');
-    var scheduledAt = DateTime.now().add(const Duration(minutes: 5));
-    var repeatDays = <int>{};
+    final data = existing?.data();
+    final oldId = data?['notificationId'] as int?;
+    final oldDays = (data?['repeatDays'] as List<dynamic>? ?? const [])
+        .cast<int>();
+    final oldTime = (data?['scheduledAt'] as Timestamp?)?.toDate();
+    final title = TextEditingController(
+      text: data?['title'] as String? ?? 'Alarme',
+    );
+    var scheduledAt = oldTime == null
+        ? DateTime.now().add(const Duration(minutes: 5))
+        : oldDays.isEmpty && !oldTime.isAfter(DateTime.now())
+        ? _nextAt(oldTime)
+        : oldTime;
+    var repeatDays = oldDays.toSet();
     var saving = false;
     await showModalBottomSheet<void>(
       context: context,
@@ -132,7 +202,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Novo alarme',
+                  existing == null ? 'Novo alarme' : 'Editar alarme',
                   style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
@@ -140,7 +210,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
                 const SizedBox(height: 18),
                 TextField(
                   controller: title,
-                  autofocus: true,
+                  autofocus: existing == null,
                   textCapitalization: TextCapitalization.sentences,
                   decoration: const InputDecoration(
                     labelText: 'Nome do alarme',
@@ -223,10 +293,17 @@ class _AlarmsPageState extends State<AlarmsPage> {
                           }
                           setSheetState(() => saving = true);
                           try {
-                            final alarm = _alarms.doc();
+                            final alarm = existing?.reference ?? _alarms.doc();
                             final notificationId =
+                                oldId ??
                                 Random.secure().nextInt(0x7ffffff6) + 1;
                             final days = repeatDays.toList()..sort();
+                            if (oldId != null) {
+                              await AlarmService.cancel(
+                                oldId,
+                                repeatDays: oldDays,
+                              );
+                            }
                             await AlarmService.schedule(
                               id: notificationId,
                               title: title.text.trim().isEmpty
@@ -244,8 +321,10 @@ class _AlarmsPageState extends State<AlarmsPage> {
                                 'notificationId': notificationId,
                                 'repeatDays': days,
                                 'enabled': true,
-                                'createdAt': FieldValue.serverTimestamp(),
-                              });
+                                'updatedAt': FieldValue.serverTimestamp(),
+                                if (existing == null)
+                                  'createdAt': FieldValue.serverTimestamp(),
+                              }, SetOptions(merge: true));
                             } catch (_) {
                               await AlarmService.cancel(
                                 notificationId,
@@ -261,7 +340,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
                               setSheetState(() => saving = false);
                             }
                             _showMessage(
-                              'Não foi possível criar o alarme: $error',
+                              'Não foi possível salvar o alarme: $error',
                             );
                           }
                         },
@@ -271,7 +350,13 @@ class _AlarmsPageState extends State<AlarmsPage> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.alarm_add_rounded),
-                  label: Text(saving ? 'Agendando…' : 'Agendar alarme'),
+                  label: Text(
+                    saving
+                        ? 'Agendando…'
+                        : existing == null
+                        ? 'Agendar alarme'
+                        : 'Salvar e ativar',
+                  ),
                 ),
               ],
             ),
@@ -358,7 +443,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
       backgroundColor: Colors.transparent,
     ),
     floatingActionButton: FloatingActionButton.extended(
-      onPressed: _saving ? null : _createAlarm,
+      onPressed: _saving ? null : () => _openEditor(),
       backgroundColor: AppColors.orange,
       foregroundColor: Colors.white,
       icon: const Icon(Icons.alarm_add_rounded),
@@ -374,6 +459,32 @@ class _AlarmsPageState extends State<AlarmsPage> {
             textAlign: TextAlign.center,
           ),
         ),
+        if (!kIsWeb)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 12),
+            child: Material(
+              color: AppColors.softCream,
+              borderRadius: BorderRadius.circular(20),
+              child: ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  side: const BorderSide(color: AppColors.sand),
+                ),
+                leading: const Icon(
+                  Icons.music_note_rounded,
+                  color: AppColors.purple,
+                ),
+                title: const Text('Som do alarme'),
+                subtitle: Text(
+                  _customSound ?? 'Padrão',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: _chooseSound,
+              ),
+            ),
+          ),
         if (!_fullScreenAllowed)
           Padding(
             padding: const EdgeInsets.fromLTRB(22, 0, 22, 12),
@@ -453,6 +564,10 @@ class _AlarmsPageState extends State<AlarmsPage> {
                           border: Border.all(color: AppColors.sand),
                         ),
                         child: ListTile(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(22),
+                          ),
+                          onTap: _saving ? null : () => _openEditor(alarm),
                           leading: CircleAvatar(
                             backgroundColor: AppColors.orange.withValues(
                               alpha: .14,
@@ -468,7 +583,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
                             scheduledAt == null
                                 ? 'Data indisponível'
                                 : repeatDays.isEmpty
-                                ? '${_formatDateTime(scheduledAt)}${isPast ? ' · horário passado' : ''}'
+                                ? '${_formatDateTime(scheduledAt)}${isPast ? ' · já passou, toque para reutilizar' : ''}'
                                 : '${_formatTime(scheduledAt)} · ${repeatDays.length == 7 ? 'Todos os dias' : repeatDays.map((day) => _weekdays[day - 1]).join(', ')}',
                           ),
                           trailing: Wrap(
@@ -476,8 +591,12 @@ class _AlarmsPageState extends State<AlarmsPage> {
                             children: [
                               Switch(
                                 value: enabled && !isPast,
-                                onChanged: isPast || _saving
+                                onChanged: _saving
                                     ? null
+                                    : isPast
+                                    // Reativar um alarme que já passou =
+                                    // escolher um novo horário.
+                                    ? (_) => _openEditor(alarm)
                                     : (value) => _setEnabled(alarm, value),
                               ),
                               IconButton(

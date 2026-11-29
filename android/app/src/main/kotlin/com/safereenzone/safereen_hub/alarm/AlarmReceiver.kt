@@ -7,7 +7,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -78,7 +78,7 @@ class AlarmReceiver : BroadcastReceiver() {
  * Activity assume e inicia o serviço normal.
  */
 object AlarmFallback {
-    private const val CHANNEL_ID = "safereen_alarm_sound_v3"
+    private const val CHANNEL_ID = "safereen_alarm_sound_v4"
     const val NOTIFICATION_ID = 7_332
 
     fun post(context: Context, id: Int, title: String) {
@@ -139,8 +139,9 @@ object AlarmFallback {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Alarmes (som de alarme)", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Usado quando o Android atrasa o alarme. Toca pelo volume de alarme."
+                // Som de canal é fixo: usa o alarme do sistema (vale para todas as contas).
                 setSound(
-                    Uri.parse("android.resource://${context.packageName}/${R.raw.safereen_alarm_v2}"),
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
                     AlarmRingingService.alarmAudioAttributes(),
                 )
                 enableVibration(true)
@@ -149,6 +150,7 @@ object AlarmFallback {
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
         )
+        manager.deleteNotificationChannel("safereen_alarm_sound_v3")
     }
 }
 

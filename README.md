@@ -10,9 +10,13 @@ posição. A numeração acompanha automaticamente a nova ordem.
 No Sudoku, escolha entre fácil, intermediário e difícil. Cada tabuleiro gerado
 tem uma única solução.
 
-O app também permite agendar alarmes locais no Android. O alarme usa o arquivo
-`assets/android_res/raw/safereen_alarm_v2.mp3`, incluído como recurso Android
-pelo Gradle. Ele é agendado com `AlarmManager.setAlarmClock()` e toca num
+O app também permite agendar alarmes locais no Android. O som é escolhido em
+**Alarmes > Som do alarme** (qualquer arquivo de áudio do celular, copiado para
+dentro do app). Sem escolha, a conta mestre usa
+`assets/android_res/raw/safereen_alarm_v2.mp3` e as demais contas usam
+`assets/android_res/raw/alarm_default.mp3` (faixa NCS; se o arquivo não existir
+no build, cai no som de alarme do Android). Toque num alarme para editá-lo,
+inclusive os que já passaram, para reutilizar sem criar outro. Ele é agendado com `AlarmManager.setAlarmClock()` e toca num
 serviço em primeiro plano pelo **stream de alarme** (`USAGE_ALARM`): só o volume
 de alarme controla o som, e ele toca no modo silencioso/vibrar, com o volume de
 mídia zerado e no Não Perturbe em "somente alarmes". Para quando você dispensa
@@ -157,8 +161,9 @@ Aparece na tela inicial **apenas** quando a conta logada é a conta mestre
 
 Tudo fica no Firestore em `rpg/{uid}/...` (com cache offline), então trocar de
 celular não perde nada. Como o Firebase Storage exige plano pago, imagens e
-áudios ficam como `Blob` no próprio Firestore: imagem até ~900 KB (o app
-comprime) e voz até 3 minutos (AAC mono 32 kbps).
+áudios vão como texto base64 no próprio Firestore: a imagem é comprimida para
+JPEG de até 800 px (qualidade 60) e a voz é limitada a 2 minutos (AAC mono
+32 kbps). Pode ser escondido em **Configurações > Apps visíveis**.
 
 ## Getting Started
 

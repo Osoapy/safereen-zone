@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -91,6 +92,35 @@ abstract final class AlarmService {
   static Future<bool> canUseFullScreen() async =>
       !_isAndroid ||
       (await _native.invokeMethod<bool>('canUseFullScreenIntent') ?? true);
+
+  /// A conta mestre usa a música do repositório; as outras, o som padrão.
+  static Future<void> setMasterSound(bool master) async {
+    if (!_isAndroid) return;
+    await _native.invokeMethod('setMasterSound', {'master': master});
+  }
+
+  /// Nome do arquivo escolhido pelo usuário, ou null se usa o padrão.
+  static Future<String?> customSoundName() async =>
+      _isAndroid ? _native.invokeMethod<String>('getCustomSound') : null;
+
+  /// Abre o seletor de arquivos e usa o áudio escolhido como alarme.
+  /// Retorna o nome, ou null se cancelou.
+  static Future<String?> pickCustomSound() async {
+    final file = await FilePicker.pickFile(type: FileType.audio);
+    if (file == null) return null;
+    final size = await file.length();
+    if (size != null && size > 30 * 1024 * 1024) {
+      throw StateError('Arquivo grande demais (máx. 30 MB).');
+    }
+    await _native.invokeMethod('setCustomSound', {
+      'bytes': await file.readAsBytes(),
+      'name': file.name,
+    });
+    return file.name;
+  }
+
+  static Future<void> clearCustomSound() =>
+      _native.invokeMethod('clearCustomSound');
 
   static Future<void> openFullScreenSettings() =>
       _native.invokeMethod('openFullScreenIntentSettings');
@@ -268,9 +298,10 @@ abstract final class AlarmService {
     if (kIsWeb) return;
     await initialize();
     if (_isAndroid) {
-      for (final target in repeatDays.isEmpty
-          ? [id]
-          : [for (final day in repeatDays) id + day]) {
+      for (final target
+          in repeatDays.isEmpty
+              ? [id]
+              : [for (final day in repeatDays) id + day]) {
         await _native.invokeMethod('cancel', {'id': target});
       }
       return;

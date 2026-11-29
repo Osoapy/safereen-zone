@@ -67,6 +67,31 @@ class AlarmChannel(
                     }
                     result.success(null)
                 }
+                "setMasterSound" -> {
+                    AlarmSound.setMaster(activity, call.argument<Boolean>("master") ?: false)
+                    result.success(null)
+                }
+                "getCustomSound" -> result.success(AlarmSound.customName(activity))
+                "setCustomSound" -> {
+                    val bytes = call.argument<ByteArray>("bytes")!!
+                    val name = call.argument<String>("name") ?: "Arquivo"
+                    // Copiar e validar fora da thread principal.
+                    Thread {
+                        val error = runCatching { AlarmSound.setCustom(activity, bytes, name) }
+                            .exceptionOrNull()
+                        activity.runOnUiThread {
+                            if (error == null) {
+                                result.success(null)
+                            } else {
+                                result.error("invalid_sound", error.message, null)
+                            }
+                        }
+                    }.start()
+                }
+                "clearCustomSound" -> {
+                    AlarmSound.clearCustom(activity)
+                    result.success(null)
+                }
                 "getRinging" -> result.success(
                     AlarmRingingService.current?.let { mapOf("id" to it.first, "title" to it.second) },
                 )

@@ -62,9 +62,11 @@ class _MainShellState extends State<MainShell> {
 
   /// Garante que os alarmes da conta estão agendados neste aparelho.
   Future<void> _syncAlarms() async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final user = FirebaseAuth.instance.currentUser;
+    final uid = user?.uid;
     if (uid == null || kIsWeb) return;
     try {
+      await AlarmService.setMasterSound(RpgAccess.isMaster(user));
       final alarms = await FirebaseFirestore.instance
           .collection('users')
           .doc(uid)
