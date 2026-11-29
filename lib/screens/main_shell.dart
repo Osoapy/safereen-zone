@@ -14,6 +14,9 @@ import '../services/task_reminders.dart';
 import '../services/user_preferences.dart';
 import 'account_page.dart';
 import 'counter_page.dart';
+import 'expenses_page.dart';
+import 'focus_page.dart';
+import 'habits_page.dart';
 import 'journal_page.dart';
 import 'tasks_page.dart';
 import 'settings_page.dart';
@@ -297,6 +300,64 @@ class _MainShellState extends State<MainShell> {
                                         context,
                                         MaterialPageRoute(
                                           builder: (_) => const AlarmsPage(),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                if (UserPreferences.value(
+                                  settings,
+                                  'showHabits',
+                                ))
+                                  (
+                                    key: 'hábitos rotina sequência streak',
+                                    card: _AppCard(
+                                      title: 'Hábitos',
+                                      description:
+                                          'Marque seus hábitos do dia e mantenha a sequência.',
+                                      icon: Icons.local_fire_department_rounded,
+                                      onTap: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => const HabitsPage(),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                if (UserPreferences.value(
+                                  settings,
+                                  'showFocus',
+                                ))
+                                  (
+                                    key: 'foco pomodoro timer estudo',
+                                    card: _AppCard(
+                                      title: 'Foco',
+                                      description:
+                                          'Timer Pomodoro com pausas e sessões do dia.',
+                                      icon: Icons.timer_rounded,
+                                      onTap: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => const FocusPage(),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                if (UserPreferences.value(
+                                  settings,
+                                  'showExpenses',
+                                ))
+                                  (
+                                    key: 'gastos dinheiro despesas finanças',
+                                    card: _AppCard(
+                                      title: 'Gastos',
+                                      description:
+                                          'Anote despesas e veja o total do mês.',
+                                      icon:
+                                          Icons.account_balance_wallet_rounded,
+                                      onTap: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => const ExpensesPage(),
                                         ),
                                       ),
                                     ),

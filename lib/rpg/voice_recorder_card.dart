@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
 import '../services/media_codec.dart';
+import '../services/user_preferences.dart';
 import '../theme/app_colors.dart';
 
 /// Grava, toca, regrava e apaga a voz de um NPC.
@@ -203,6 +204,8 @@ class _VoiceRecorderCardState extends State<VoiceRecorderCard> {
   }
 
   Future<void> _delete() async {
+    if (!await UserPreferences.confirmDelete(context, 'gravação')) return;
+    if (!mounted) return;
     setState(() => _mode = _Mode.busy);
     try {
       await _player.stop();

@@ -63,6 +63,26 @@ class SettingsPage extends StatelessWidget {
                   onChanged: (value) =>
                       UserPreferences.set('showAlarms', value),
                 ),
+                _SettingSwitch(
+                  icon: Icons.local_fire_department_rounded,
+                  title: 'Hábitos',
+                  value: UserPreferences.value(data, 'showHabits'),
+                  onChanged: (value) =>
+                      UserPreferences.set('showHabits', value),
+                ),
+                _SettingSwitch(
+                  icon: Icons.timer_rounded,
+                  title: 'Foco',
+                  value: UserPreferences.value(data, 'showFocus'),
+                  onChanged: (value) => UserPreferences.set('showFocus', value),
+                ),
+                _SettingSwitch(
+                  icon: Icons.account_balance_wallet_rounded,
+                  title: 'Gastos',
+                  value: UserPreferences.value(data, 'showExpenses'),
+                  onChanged: (value) =>
+                      UserPreferences.set('showExpenses', value),
+                ),
                 if (RpgAccess.isMaster(FirebaseAuth.instance.currentUser))
                   _SettingSwitch(
                     icon: Icons.auto_stories_rounded,

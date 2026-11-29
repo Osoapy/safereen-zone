@@ -8,7 +8,15 @@ Na lista de tarefas, arraste o número à esquerda de uma tarefa para mudar sua
 posição. A numeração acompanha automaticamente a nova ordem.
 
 No Sudoku, escolha entre fácil, intermediário e difícil. Cada tabuleiro gerado
-tem uma única solução.
+tem uma única solução; cada nível guarda a própria partida, os erros ficam em
+vermelho com contador e um número trava quando todos estão no lugar certo.
+
+As tarefas podem ter **lembrete** (uma vez ou em dias da semana), que toca com
+o som de notificação padrão do aparelho.
+
+Apps extras: **Hábitos** (marque o dia e acompanhe a sequência), **Foco**
+(timer Pomodoro com notificação no fim) e **Gastos** (despesas por categoria e
+total do mês). Todos podem ser escondidos em Configurações.
 
 O app também permite agendar alarmes locais no Android. O som é escolhido em
 **Alarmes > Som do alarme** (qualquer arquivo de áudio do celular, copiado para
