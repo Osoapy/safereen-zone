@@ -59,28 +59,73 @@ abstract final class UpdateService {
     );
   }
 
+  /// Busca a última versão.
+  ///
+  /// Primeiro lê o `latest.json` publicado junto do APK pelo link de download
+  /// normal do GitHub (não conta no limite de 60 consultas/hora da API). Se
+  /// a release for antiga e não tiver o arquivo, cai para a API.
   static Future<AppRelease?> fetchLatest() async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10);
     try {
-      final request = await client.getUrl(
-        Uri.https('api.github.com', '/repos/$repository/releases/latest'),
+      final manifest = await _get(
+        client,
+        Uri.https(
+          'github.com',
+          '/$repository/releases/latest/download/latest.json',
+        ),
       );
-      request.headers
-        ..set(HttpHeaders.acceptHeader, 'application/vnd.github+json')
-        ..set(HttpHeaders.userAgentHeader, 'safereen-zone-updater');
-      final response = await request.close().timeout(
-        const Duration(seconds: 15),
-      );
-      final body = await response.transform(utf8.decoder).join();
-      if (response.statusCode == 404) return null;
-      if (response.statusCode != 200) {
-        throw HttpException('GitHub respondeu ${response.statusCode}');
+      if (manifest.status == 200) {
+        return parseManifest(jsonDecode(manifest.body) as Map<String, dynamic>);
       }
-      return parseRelease(jsonDecode(body) as Map<String, dynamic>);
+      final api = await _get(
+        client,
+        Uri.https('api.github.com', '/repos/$repository/releases/latest'),
+        accept: 'application/vnd.github+json',
+      );
+      if (api.status == 404) return null;
+      if (api.status == 403 || api.status == 429) {
+        throw const HttpException(
+          'o GitHub está limitando consultas agora, tente daqui a pouco',
+        );
+      }
+      if (api.status != 200) {
+        throw HttpException('GitHub respondeu ${api.status}');
+      }
+      return parseRelease(jsonDecode(api.body) as Map<String, dynamic>);
     } finally {
       client.close();
     }
+  }
+
+  static Future<({int status, String body})> _get(
+    HttpClient client,
+    Uri uri, {
+    String? accept,
+  }) async {
+    final request = await client.getUrl(uri);
+    request.headers.set(HttpHeaders.userAgentHeader, 'safereen-zone-updater');
+    if (accept != null) request.headers.set(HttpHeaders.acceptHeader, accept);
+    final response = await request.close().timeout(const Duration(seconds: 15));
+    final body = await response.transform(utf8.decoder).join();
+    return (status: response.statusCode, body: body);
+  }
+
+  /// Formato do latest.json gerado pelo workflow.
+  @visibleForTesting
+  static AppRelease? parseManifest(Map<String, dynamic> json) {
+    final tag = json['tag'] as String? ?? '';
+    final code = versionCodeFor(tag);
+    final apk = json['apk'] as Map<String, dynamic>?;
+    if (code == null || apk == null) return null;
+    return AppRelease(
+      tag: tag,
+      versionName: tag.replaceFirst(RegExp('^v'), ''),
+      versionCode: code,
+      notes: (json['notes'] as String? ?? '').trim(),
+      apkUrl: apk['url'] as String,
+      apkSize: (apk['size'] as num?)?.toInt() ?? 0,
+    );
   }
 
   @visibleForTesting

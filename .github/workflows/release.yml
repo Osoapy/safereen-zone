@@ -126,13 +126,38 @@ jobs:
             echo "::error::APK assinado com chave de debug"; exit 1
           fi
 
+      # O app lê este arquivo pelo link de download (sem o limite da API).
+      - name: Gerar latest.json
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          APK=$(ls dist/*.apk | head -1)
+          python3 - "$APK" <<'PY'
+          import json, os, sys
+          apk = sys.argv[1]
+          name = os.path.basename(apk)
+          tag, repo = os.environ["TAG"], os.environ["REPO"]
+          json.dump({
+              "tag": tag,
+              "notes": open("release-notes.md", encoding="utf-8").read().strip(),
+              "apk": {
+                  "url": f"https://github.com/{repo}/releases/download/{tag}/{name}",
+                  "size": os.path.getsize(apk),
+              },
+          }, open("dist/latest.json", "w", encoding="utf-8"), ensure_ascii=False)
+          PY
+          cat dist/latest.json
+
       - name: Publicar no GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           name: Safereen Zone ${{ github.ref_name }}
           body_path: release-notes.md
-          files: dist/*.apk
+          files: |
+            dist/*.apk
+            dist/latest.json
           fail_on_unmatched_files: true
 
       - name: Limpar segredos do runner
@@ -163,9 +188,26 @@ jobs:
       - name: Build do Windows
         shell: bash
         run: |
+          set -o pipefail
           flutter pub get
           # No Windows o build-number entra na versão do .exe (máx. 65535).
-          flutter build windows --release             --build-name=${{ needs.build.outputs.name }}             --build-number=${{ needs.build.outputs.patch }}             --dart-define-from-file=firebase.json             --dart-define=UPDATE_REPO=${{ github.repository }}
+          if ! flutter build windows --release \
+              --build-name=${{ needs.build.outputs.name }} \
+              --build-number=${{ needs.build.outputs.patch }} \
+              --dart-define-from-file=firebase.json \
+              --dart-define=UPDATE_REPO=${{ github.repository }} 2>&1 | tee build.log; then
+            # Logs completos exigem login; resumo e anotações não.
+            {
+              echo '### Falha no build do Windows'
+              echo '```'
+              grep -iE 'error|erro|fatal|failed|exception' build.log | tail -40
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            grep -iE 'error|erro|fatal|failed|exception' build.log | tail -10 | while IFS= read -r line; do
+              echo "::error::${line:0:900}"
+            done
+            exit 1
+          fi
 
       - name: Compactar
         shell: pwsh

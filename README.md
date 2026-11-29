@@ -14,6 +14,14 @@ vermelho com contador e um número trava quando todos estão no lugar certo.
 As tarefas podem ter **lembrete** (uma vez ou em dias da semana), que toca com
 o som de notificação padrão do aparelho.
 
+**Flashcards**: crie decks, leia a frente, digite o que acha e a carta vira.
+Usa repetição espaçada (SM-2, a base do Anki): depois de acertar você diz se
+foi Difícil, Bom ou Fácil, e isso decide em quantos dias a carta volta
+(sempre "Bom": 1 → 6 → 15 → 38 → 95 dias); errar faz ela voltar na hora e
+amanhã. O deck de Morse já vem pronto e dá para adicionar Capitais do Brasil,
+Capitais do mundo e Tabela periódica. Um aviso diário lembra quando há cartas
+pendentes (horário no sino da tela).
+
 Apps extras: **Timer** (timers salvos que tocam o alarme no zero), **Foco**
 (timer Pomodoro com notificação no fim) e **Gastos** (despesas por categoria e
 total do mês). Todos podem ser escondidos em Configurações.
@@ -71,6 +79,9 @@ que compila o APK assinado e o publica no GitHub Releases. Ao abrir, o app
 consulta `https://api.github.com/repos/<repo>/releases/latest`, compara com a
 versão instalada e mostra o diálogo **Nova versão disponível** com as notas da
 release. Também dá para verificar em **Configurações > Procurar atualizações**.
+O app lê o `latest.json` publicado junto do APK pelo link de download do
+GitHub, que não tem o limite de 60 consultas/hora da API (a API só é usada
+como reserva).
 
 O Android sempre pede um toque em **Instalar** — fora da Play Store não existe
 atualização 100% silenciosa. Na primeira vez ele também pede para permitir

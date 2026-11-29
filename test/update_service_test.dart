@@ -37,4 +37,16 @@ void main() {
       isNull,
     );
   });
+
+  test('parseManifest reads latest.json', () {
+    final release = UpdateService.parseManifest({
+      'tag': 'v1.3.0',
+      'notes': '- Flashcards',
+      'apk': {'url': 'https://example.com/a.apk', 'size': 10},
+    })!;
+    expect(release.versionCode, 1003000);
+    expect(release.apkUrl, 'https://example.com/a.apk');
+    expect(release.notes, '- Flashcards');
+    expect(UpdateService.parseManifest({'tag': 'x'}), isNull);
+  });
 }
