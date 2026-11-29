@@ -223,3 +223,84 @@ Future<({String name, String icon})?> showCategoryDialog(
     ),
   ).whenComplete(name.dispose);
 }
+
+/// Menu dos 3 pontinhos (editar / excluir) no estilo do app.
+class RpgMenuButton extends StatelessWidget {
+  const RpgMenuButton({
+    super.key,
+    required this.onEdit,
+    required this.onDelete,
+    this.editLabel = 'Editar',
+    this.deleteLabel = 'Excluir',
+  });
+
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+  final String editLabel;
+  final String deleteLabel;
+
+  @override
+  Widget build(BuildContext context) => PopupMenuButton<bool>(
+    tooltip: 'Opções',
+    icon: const Icon(Icons.more_vert_rounded, color: AppColors.ink),
+    color: AppColors.softCream,
+    elevation: 6,
+    shadowColor: AppColors.ink.withValues(alpha: .25),
+    offset: const Offset(0, 44),
+    menuPadding: const EdgeInsets.symmetric(vertical: 6),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(18),
+      side: const BorderSide(color: AppColors.sand),
+    ),
+    onSelected: (edit) => edit ? onEdit() : onDelete(),
+    itemBuilder: (_) => [
+      PopupMenuItem(
+        value: true,
+        child: _MenuRow(
+          icon: Icons.edit_rounded,
+          label: editLabel,
+          color: AppColors.purple,
+        ),
+      ),
+      const PopupMenuDivider(height: 6),
+      PopupMenuItem(
+        value: false,
+        child: _MenuRow(
+          icon: Icons.delete_outline_rounded,
+          label: deleteLabel,
+          color: Colors.redAccent,
+        ),
+      ),
+    ],
+  );
+}
+
+class _MenuRow extends StatelessWidget {
+  const _MenuRow({
+    required this.icon,
+    required this.label,
+    required this.color,
+  });
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      CircleAvatar(
+        radius: 16,
+        backgroundColor: color.withValues(alpha: .12),
+        child: Icon(icon, size: 18, color: color),
+      ),
+      const SizedBox(width: 12),
+      Text(
+        label,
+        style: TextStyle(
+          fontWeight: FontWeight.w600,
+          color: color == Colors.redAccent ? color : AppColors.ink,
+        ),
+      ),
+    ],
+  );
+}

@@ -123,17 +123,9 @@ class _RpgHomePageState extends State<RpgHomePage> {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
-                      trailing: PopupMenuButton<String>(
-                        onSelected: (value) => value == 'edit'
-                            ? _edit(campaign)
-                            : _delete(campaign),
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(value: 'edit', child: Text('Editar')),
-                          PopupMenuItem(
-                            value: 'delete',
-                            child: Text('Excluir'),
-                          ),
-                        ],
+                      trailing: RpgMenuButton(
+                        onEdit: () => _edit(campaign),
+                        onDelete: () => _delete(campaign),
                       ),
                     ),
                   );

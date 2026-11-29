@@ -152,161 +152,168 @@ class _CampaignPageState extends State<CampaignPage> {
         builder: (context, categorySnap) {
           final categories = categorySnap.data ?? const <RpgCategory>[];
           final byId = {for (final c in categories) c.id: c};
-          return Scaffold(
-            appBar: AppBar(
-              title: Text(campaign?.name ?? ''),
-              backgroundColor: Colors.transparent,
-              actions: [
-                if (campaign != null)
-                  PopupMenuButton<String>(
-                    onSelected: (value) => _campaignMenu(value, campaign),
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(
-                        value: 'edit',
-                        child: Text('Editar campanha'),
+          return PopScope(
+            canPop: _query.isEmpty,
+            onPopInvokedWithResult: (didPop, _) {
+              if (didPop) return;
+              _search.clear();
+              FocusScope.of(context).unfocus();
+              setState(() => _query = '');
+            },
+            child: Scaffold(
+              appBar: AppBar(
+                title: Text(campaign?.name ?? ''),
+                backgroundColor: Colors.transparent,
+                actions: [
+                  if (campaign != null)
+                    RpgMenuButton(
+                      editLabel: 'Editar campanha',
+                      deleteLabel: 'Excluir campanha',
+                      onEdit: () => _campaignMenu('edit', campaign),
+                      onDelete: () => _campaignMenu('delete', campaign),
+                    ),
+                ],
+              ),
+              floatingActionButton: FloatingActionButton.extended(
+                onPressed: () => _newEntry(categories),
+                backgroundColor: AppColors.orange,
+                foregroundColor: Colors.white,
+                icon: const Icon(Icons.person_add_alt_1_rounded),
+                label: const Text('Nova ficha'),
+              ),
+              body: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 4, 22, 8),
+                    child: TextField(
+                      controller: _search,
+                      onChanged: (value) => setState(() => _query = value),
+                      decoration: InputDecoration(
+                        hintText: 'Buscar pelo nome',
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        isDense: true,
+                        suffixIcon: _query.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'Limpar pesquisa',
+                                icon: const Icon(Icons.close_rounded),
+                                onPressed: () {
+                                  _search.clear();
+                                  setState(() => _query = '');
+                                },
+                              ),
                       ),
-                      PopupMenuItem(
-                        value: 'delete',
-                        child: Text('Excluir campanha'),
-                      ),
-                    ],
-                  ),
-              ],
-            ),
-            floatingActionButton: FloatingActionButton.extended(
-              onPressed: () => _newEntry(categories),
-              backgroundColor: AppColors.orange,
-              foregroundColor: Colors.white,
-              icon: const Icon(Icons.person_add_alt_1_rounded),
-              label: const Text('Nova ficha'),
-            ),
-            body: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 4, 22, 8),
-                  child: TextField(
-                    controller: _search,
-                    onChanged: (value) => setState(() => _query = value),
-                    decoration: InputDecoration(
-                      hintText: 'Buscar pelo nome',
-                      prefixIcon: const Icon(Icons.search_rounded),
-                      isDense: true,
-                      suffixIcon: _query.isEmpty
-                          ? null
-                          : IconButton(
-                              tooltip: 'Limpar pesquisa',
-                              icon: const Icon(Icons.close_rounded),
-                              onPressed: () {
-                                _search.clear();
-                                setState(() => _query = '');
-                              },
-                            ),
                     ),
                   ),
-                ),
-                SizedBox(
-                  height: 48,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: FilterChip(
-                          label: const Text('Todas'),
-                          selected: _categoryId == null,
-                          onSelected: (_) => setState(() => _categoryId = null),
-                        ),
-                      ),
-                      for (final category in categories)
+                  SizedBox(
+                    height: 48,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      children: [
                         Padding(
                           padding: const EdgeInsets.only(right: 6),
-                          child: GestureDetector(
-                            onLongPress: () => _manageCategory(category),
-                            child: FilterChip(
-                              avatar: Icon(category.iconData, size: 18),
-                              label: Text(category.name),
-                              selected: _categoryId == category.id,
-                              onSelected: (_) =>
-                                  setState(() => _categoryId = category.id),
-                            ),
+                          child: FilterChip(
+                            label: const Text('Todas'),
+                            selected: _categoryId == null,
+                            onSelected: (_) =>
+                                setState(() => _categoryId = null),
                           ),
                         ),
-                      IconButton(
-                        tooltip: 'Nova categoria',
-                        onPressed: () => _addCategory(
-                          categories.isEmpty ? 0 : categories.last.order + 1,
-                        ),
-                        icon: const Icon(Icons.add_rounded),
-                      ),
-                    ],
-                  ),
-                ),
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 4),
-                  child: Text(
-                    'Segure uma categoria para editar ou excluir.',
-                    style: TextStyle(color: AppColors.muted, fontSize: 12),
-                  ),
-                ),
-                Expanded(
-                  child: StreamBuilder<List<RpgEntry>>(
-                    stream: _entries,
-                    builder: (context, snapshot) {
-                      if (snapshot.hasError) {
-                        return RpgEmpty(
-                          'Não foi possível carregar: ${snapshot.error}',
-                        );
-                      }
-                      if (!snapshot.hasData) {
-                        return const Center(child: CircularProgressIndicator());
-                      }
-                      final query = rpgFold(_query);
-                      final entries = snapshot.data!
-                          .where(
-                            (e) =>
-                                _categoryId == null ||
-                                e.categoryId == _categoryId,
-                          )
-                          .where(
-                            (e) =>
-                                query.isEmpty ||
-                                rpgFold(e.name).contains(query),
-                          )
-                          .toList();
-                      if (entries.isEmpty) {
-                        if (_query.isNotEmpty) {
-                          return const RpgEmpty('Nenhuma ficha com esse nome.');
-                        }
-                        final category = byId[_categoryId];
-                        return RpgEmpty(
-                          category == null
-                              ? 'Nenhum NPC ainda, crie o primeiro.'
-                              : 'Nada em ${category.name} ainda, crie o primeiro.',
-                          actionLabel: 'Nova ficha',
-                          onAction: () => _newEntry(categories),
-                        );
-                      }
-                      return GridView.builder(
-                        padding: const EdgeInsets.fromLTRB(22, 8, 22, 110),
-                        gridDelegate:
-                            const SliverGridDelegateWithMaxCrossAxisExtent(
-                              maxCrossAxisExtent: 220,
-                              mainAxisSpacing: 14,
-                              crossAxisSpacing: 14,
-                              childAspectRatio: .72,
+                        for (final category in categories)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: GestureDetector(
+                              onLongPress: () => _manageCategory(category),
+                              child: FilterChip(
+                                avatar: Icon(category.iconData, size: 18),
+                                label: Text(category.name),
+                                selected: _categoryId == category.id,
+                                onSelected: (_) =>
+                                    setState(() => _categoryId = category.id),
+                              ),
                             ),
-                        itemCount: entries.length,
-                        itemBuilder: (context, index) => _EntryCard(
-                          campaignId: widget.campaignId,
-                          entry: entries[index],
-                          category: byId[entries[index].categoryId],
+                          ),
+                        IconButton(
+                          tooltip: 'Nova categoria',
+                          onPressed: () => _addCategory(
+                            categories.isEmpty ? 0 : categories.last.order + 1,
+                          ),
+                          icon: const Icon(Icons.add_rounded),
                         ),
-                      );
-                    },
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      'Segure uma categoria para editar ou excluir.',
+                      style: TextStyle(color: AppColors.muted, fontSize: 12),
+                    ),
+                  ),
+                  Expanded(
+                    child: StreamBuilder<List<RpgEntry>>(
+                      stream: _entries,
+                      builder: (context, snapshot) {
+                        if (snapshot.hasError) {
+                          return RpgEmpty(
+                            'Não foi possível carregar: ${snapshot.error}',
+                          );
+                        }
+                        if (!snapshot.hasData) {
+                          return const Center(
+                            child: CircularProgressIndicator(),
+                          );
+                        }
+                        final query = rpgFold(_query);
+                        final entries = snapshot.data!
+                            .where(
+                              (e) =>
+                                  _categoryId == null ||
+                                  e.categoryId == _categoryId,
+                            )
+                            .where(
+                              (e) =>
+                                  query.isEmpty ||
+                                  rpgFold(e.name).contains(query),
+                            )
+                            .toList();
+                        if (entries.isEmpty) {
+                          if (_query.isNotEmpty) {
+                            return const RpgEmpty(
+                              'Nenhuma ficha com esse nome.',
+                            );
+                          }
+                          final category = byId[_categoryId];
+                          return RpgEmpty(
+                            category == null
+                                ? 'Nenhum NPC ainda, crie o primeiro.'
+                                : 'Nada em ${category.name} ainda, crie o primeiro.',
+                            actionLabel: 'Nova ficha',
+                            onAction: () => _newEntry(categories),
+                          );
+                        }
+                        return GridView.builder(
+                          padding: const EdgeInsets.fromLTRB(22, 8, 22, 110),
+                          gridDelegate:
+                              const SliverGridDelegateWithMaxCrossAxisExtent(
+                                maxCrossAxisExtent: 220,
+                                mainAxisSpacing: 14,
+                                crossAxisSpacing: 14,
+                                childAspectRatio: .72,
+                              ),
+                          itemCount: entries.length,
+                          itemBuilder: (context, index) => _EntryCard(
+                            campaignId: widget.campaignId,
+                            entry: entries[index],
+                            category: byId[entries[index].categoryId],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
             ),
           );
         },
