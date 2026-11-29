@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../widgets/brand_mark.dart';
 import '../widgets/update_dialog.dart';
+import '../flashcards/flashcard_repository.dart';
+import '../flashcards/flashcards_page.dart';
 import '../rpg/rpg_home_page.dart';
 import '../rpg/rpg_models.dart';
 import '../services/alarm_service.dart';
@@ -104,6 +106,7 @@ class _MainShellState extends State<MainShell> {
         ),
       );
     } catch (_) {}
+    await FlashcardReminder.refresh();
   }
 
   Future<void> _openAccount() async {
@@ -330,6 +333,27 @@ class _MainShellState extends State<MainShell> {
                                           context,
                                           MaterialPageRoute(
                                             builder: (_) => const TimersPage(),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  if (UserPreferences.value(
+                                    settings,
+                                    'showFlashcards',
+                                  ))
+                                    (
+                                      key:
+                                          'flashcards cartas estudo morse capitais decks',
+                                      card: _AppCard(
+                                        title: 'Flashcards',
+                                        description:
+                                            'Decks com repetição espaçada. Morse já vem pronto.',
+                                        icon: Icons.style_rounded,
+                                        onTap: () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                const FlashcardsPage(),
                                           ),
                                         ),
                                       ),

@@ -71,6 +71,13 @@ class SettingsPage extends StatelessWidget {
                       UserPreferences.set('showTimers', value),
                 ),
                 _SettingSwitch(
+                  icon: Icons.style_rounded,
+                  title: 'Flashcards',
+                  value: UserPreferences.value(data, 'showFlashcards'),
+                  onChanged: (value) =>
+                      UserPreferences.set('showFlashcards', value),
+                ),
+                _SettingSwitch(
                   icon: Icons.timer_rounded,
                   title: 'Foco',
                   value: UserPreferences.value(data, 'showFocus'),
