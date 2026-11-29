@@ -9,6 +9,7 @@ import '../widgets/update_dialog.dart';
 import '../rpg/rpg_home_page.dart';
 import '../rpg/rpg_models.dart';
 import '../services/alarm_service.dart';
+import '../services/media_codec.dart';
 import '../services/user_preferences.dart';
 import 'account_page.dart';
 import 'counter_page.dart';
@@ -55,7 +56,7 @@ class _MainShellState extends State<MainShell> {
         .collection('users')
         .doc(uid)
         .get();
-    final bytes = (profile.data()?['avatar'] as Blob?)?.bytes;
+    final bytes = MediaCodec.decode(profile.data()?['avatar']);
     if (mounted) setState(() => _avatarBytes = bytes);
   }
 
@@ -283,18 +284,20 @@ class _MainShellState extends State<MainShell> {
                                   ),
                                 // Só existe para a conta mestre (regra
                                 // repetida no Firestore).
-                                if (RpgAccess.isMaster(user))
+                                if (RpgAccess.isMaster(user) &&
+                                    UserPreferences.value(settings, 'showRpg'))
                                   (
-                                    key: 'rpg grimório campanhas npcs',
+                                    key: 'grimório rpg campanhas npcs',
                                     card: _AppCard(
                                       title: 'Grimório',
                                       description:
-                                          'Suas campanhas, NPCs, locais e vozes.',
+                                          'Campanhas, NPCs, locais e vozes.',
                                       icon: Icons.auto_stories_rounded,
-                                      color: const Color(0xFF2C1A45),
                                       onTap: () => Navigator.push(
                                         context,
-                                        RpgHomePage.route(),
+                                        MaterialPageRoute(
+                                          builder: (_) => const RpgHomePage(),
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -383,7 +386,6 @@ class _AppCard extends StatelessWidget {
     required this.icon,
     required this.onTap,
     this.position = 0,
-    this.color,
   });
   static const _palette = [
     AppColors.orange,
@@ -396,7 +398,6 @@ class _AppCard extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
   final int position;
-  final Color? color;
 
   _AppCard atPosition(int index) => _AppCard(
     title: title,
@@ -404,12 +405,11 @@ class _AppCard extends StatelessWidget {
     icon: icon,
     onTap: onTap,
     position: index,
-    color: color,
   );
 
   @override
   Widget build(BuildContext context) => Material(
-    color: color ?? _palette[position % _palette.length],
+    color: _palette[position % _palette.length],
     borderRadius: BorderRadius.circular(30),
     clipBehavior: Clip.antiAlias,
     child: InkWell(

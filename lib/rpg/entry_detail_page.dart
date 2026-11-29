@@ -2,14 +2,15 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../services/user_preferences.dart';
+import '../theme/app_colors.dart';
 import 'entry_editor_page.dart';
 import 'rpg_models.dart';
 import 'rpg_repository.dart';
-import 'rpg_theme.dart';
 import 'rpg_widgets.dart';
 import 'voice_recorder_card.dart';
 
-/// Ficha completa: retrato em destaque, dados e a voz gravada.
+/// Ficha completa: imagem, dados e a voz gravada.
 class EntryDetailPage extends StatefulWidget {
   const EntryDetailPage({
     super.key,
@@ -32,8 +33,8 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
   Future<void> _edit(RpgEntry entry, List<RpgCategory> categories) =>
       Navigator.push(
         context,
-        RpgRoute(
-          EntryEditorPage(
+        MaterialPageRoute(
+          builder: (_) => EntryEditorPage(
             campaignId: widget.campaignId,
             categories: categories,
             entry: entry,
@@ -42,12 +43,8 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
       );
 
   Future<void> _delete(RpgEntry entry) async {
-    final ok = await rpgConfirm(
-      context,
-      title: 'Excluir "${entry.name}"?',
-      message: 'O retrato e a voz também serão apagados.',
-    );
-    if (!ok || !mounted) return;
+    if (!await UserPreferences.confirmDelete(context, 'ficha')) return;
+    if (!mounted) return;
     Navigator.pop(context);
     try {
       await _repo.deleteEntry(widget.campaignId, entry.id);
@@ -66,8 +63,9 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
             .where((c) => c.id == entry?.categoryId)
             .firstOrNull;
         return Scaffold(
-          extendBodyBehindAppBar: true,
           appBar: AppBar(
+            title: Text(entry?.name ?? ''),
+            backgroundColor: Colors.transparent,
             actions: [
               if (entry != null) ...[
                 IconButton(
@@ -77,219 +75,104 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                 ),
                 IconButton(
                   tooltip: 'Excluir',
+                  color: Colors.redAccent,
                   onPressed: () => _delete(entry),
                   icon: const Icon(Icons.delete_outline_rounded),
                 ),
               ],
             ],
           ),
-          body: RpgBackground(
-            child: entry == null
-                ? const Center(
-                    child: CircularProgressIndicator(color: RpgColors.gold),
-                  )
-                : CustomScrollView(
-                    slivers: [
-                      SliverToBoxAdapter(
-                        child: _Portrait(entry: entry, category: category),
-                      ),
-                      SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(22, 0, 22, 48),
-                        sliver: SliverList.list(
+          body: entry == null
+              ? const Center(child: CircularProgressIndicator())
+              : Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 620),
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(22, 8, 22, 40),
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(26),
+                          child: AspectRatio(
+                            aspectRatio: 1,
+                            child: RpgPortrait(
+                              entry: entry,
+                              fallbackIcon:
+                                  category?.iconData ?? Icons.person_rounded,
+                              iconSize: 80,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        Text(
+                          entry.name,
+                          style: const TextStyle(
+                            fontSize: 28,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
                           children: [
-                            _Title(entry: entry, category: category),
-                            const SizedBox(height: 22),
-                            RpgStaggered(
-                              index: 1,
-                              child: VoiceRecorderCard(
-                                load: () => _repo.loadVoice(
-                                  widget.campaignId,
-                                  widget.entryId,
-                                ),
-                                onSave: (audio, ms) => _repo.saveVoice(
-                                  widget.campaignId,
-                                  widget.entryId,
-                                  audio,
-                                  ms,
-                                ),
-                                onDelete: () => _repo.saveVoice(
-                                  widget.campaignId,
-                                  widget.entryId,
-                                  Uint8List(0),
-                                  0,
-                                ),
+                            if (category != null)
+                              Chip(
+                                avatar: Icon(category.iconData, size: 18),
+                                label: Text(category.name),
                               ),
-                            ),
-                            const SizedBox(height: 22),
-                            RpgStaggered(
-                              index: 2,
-                              child: _Description(text: entry.description),
-                            ),
+                            if (entry.age.isNotEmpty)
+                              Chip(
+                                avatar: const Icon(
+                                  Icons.hourglass_bottom_rounded,
+                                  size: 18,
+                                ),
+                                label: Text(entry.age),
+                              ),
                           ],
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 16),
+                        VoiceRecorderCard(
+                          load: () => _repo.loadVoice(
+                            widget.campaignId,
+                            widget.entryId,
+                          ),
+                          onSave: (audio, ms) => _repo.saveVoice(
+                            widget.campaignId,
+                            widget.entryId,
+                            audio,
+                            ms,
+                          ),
+                          onDelete: () => _repo.saveVoice(
+                            widget.campaignId,
+                            widget.entryId,
+                            Uint8List(0),
+                            0,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        RpgCard(
+                          child: Padding(
+                            padding: const EdgeInsets.all(18),
+                            child: Text(
+                              entry.description.isEmpty
+                                  ? 'Sem descrição.'
+                                  : entry.description,
+                              style: TextStyle(
+                                fontSize: 16,
+                                height: 1.4,
+                                color: entry.description.isEmpty
+                                    ? AppColors.muted
+                                    : AppColors.ink,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-          ),
+                ),
         );
       },
-    ),
-  );
-}
-
-class _Portrait extends StatelessWidget {
-  const _Portrait({required this.entry, required this.category});
-  final RpgEntry entry;
-  final RpgCategory? category;
-
-  @override
-  Widget build(BuildContext context) {
-    final height = MediaQuery.sizeOf(context).height * .52;
-    return SizedBox(
-      height: height,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Hero(
-            tag: 'entry-image-${entry.id}',
-            child: RpgPortrait(
-              entry: entry,
-              fallbackIcon: category?.iconData ?? Icons.person_rounded,
-              iconSize: 96,
-            ),
-          ),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                stops: [0, .25, .7, 1],
-                colors: [
-                  Color(0xAA0F0A18),
-                  Colors.transparent,
-                  Colors.transparent,
-                  RpgColors.night,
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Title extends StatelessWidget {
-  const _Title({required this.entry, required this.category});
-  final RpgEntry entry;
-  final RpgCategory? category;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      if (category != null)
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(99),
-            color: RpgColors.plum.withValues(alpha: .8),
-            border: Border.all(color: RpgColors.gold.withValues(alpha: .5)),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(category!.iconData, size: 15, color: RpgColors.gold),
-              const SizedBox(width: 6),
-              Text(
-                category!.name.toUpperCase(),
-                style: RpgText.title(size: 12, color: RpgColors.gold),
-              ),
-            ],
-          ),
-        ),
-      const SizedBox(height: 12),
-      ShaderMask(
-        shaderCallback: (rect) => RpgColors.goldGradient.createShader(rect),
-        child: Text(
-          entry.name,
-          textAlign: TextAlign.center,
-          style: RpgText.display(size: 32, color: Colors.white),
-        ),
-      ),
-      if (entry.age.isNotEmpty) ...[
-        const SizedBox(height: 6),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(
-              Icons.hourglass_bottom_rounded,
-              size: 16,
-              color: RpgColors.parchmentDim,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              entry.age,
-              style: RpgText.body(
-                size: 17,
-                color: RpgColors.parchmentDim,
-                style: FontStyle.italic,
-              ),
-            ),
-          ],
-        ),
-      ],
-      const SizedBox(height: 14),
-      const RpgDivider(),
-    ],
-  );
-}
-
-/// Descrição num "pergaminho".
-class _Description extends StatelessWidget {
-  const _Description({required this.text});
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(18),
-      gradient: const LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [Color(0xFFF3E7CB), RpgColors.parchment, Color(0xFFDCC89C)],
-      ),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: .5),
-          blurRadius: 16,
-          offset: const Offset(0, 6),
-        ),
-      ],
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Icon(Icons.history_edu_rounded, color: RpgColors.goldDeep),
-            const SizedBox(width: 8),
-            Text(
-              'Crônica',
-              style: RpgText.title(size: 16, color: RpgColors.ink),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Text(
-          text.isEmpty ? 'Nada foi escrito sobre esta figura… ainda.' : text,
-          style: RpgText.body(
-            size: 17,
-            color: RpgColors.ink,
-            style: text.isEmpty ? FontStyle.italic : null,
-          ),
-        ),
-      ],
     ),
   );
 }

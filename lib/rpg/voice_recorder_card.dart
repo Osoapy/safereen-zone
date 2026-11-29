@@ -7,11 +7,12 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
-import 'rpg_theme.dart';
+import '../services/media_codec.dart';
+import '../theme/app_colors.dart';
 
 /// Grava, toca, regrava e apaga a voz de um NPC.
 ///
-/// O áudio é AAC mono a 32 kbps (≈ 4 KB/s), limitado a 3 minutos para caber
+/// O áudio é AAC mono a 32 kbps (≈ 4 KB/s), limitado a 2 minutos para caber (em base64)
 /// num documento do Firestore.
 class VoiceRecorderCard extends StatefulWidget {
   const VoiceRecorderCard({
@@ -32,17 +33,12 @@ class VoiceRecorderCard extends StatefulWidget {
 
 enum _Mode { loading, empty, recording, ready, busy }
 
-class _VoiceRecorderCardState extends State<VoiceRecorderCard>
-    with SingleTickerProviderStateMixin {
-  static const _maxDuration = Duration(minutes: 3);
+class _VoiceRecorderCardState extends State<VoiceRecorderCard> {
+  static const _maxDuration = Duration(minutes: 2);
 
   final _recorder = AudioRecorder();
   final _player = AudioPlayer();
   final _subscriptions = <StreamSubscription<dynamic>>[];
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1100),
-  );
 
   _Mode _mode = _Mode.loading;
   Uint8List? _audio;
@@ -92,7 +88,6 @@ class _VoiceRecorderCardState extends State<VoiceRecorderCard>
     }
     _ticker?.cancel();
     _amplitude?.cancel();
-    _pulse.dispose();
     _recorder.dispose();
     _player.dispose();
     super.dispose();
@@ -169,7 +164,6 @@ class _VoiceRecorderCardState extends State<VoiceRecorderCard>
         setState(() {});
       }
     });
-    _pulse.repeat(reverse: true);
     setState(() => _mode = _Mode.recording);
   }
 
@@ -178,7 +172,6 @@ class _VoiceRecorderCardState extends State<VoiceRecorderCard>
     _ticker?.cancel();
     _amplitude?.cancel();
     _stopwatch.stop();
-    _pulse.stop();
     setState(() => _mode = _Mode.busy);
     try {
       final path = await _recorder.stop();
@@ -186,7 +179,7 @@ class _VoiceRecorderCardState extends State<VoiceRecorderCard>
       final file = File(path);
       final bytes = await file.readAsBytes();
       await file.delete().catchError((_) => file);
-      if (bytes.length > 900 * 1024) {
+      if (bytes.length * 4 / 3 > MediaCodec.maxStringLength) {
         throw StateError('Áudio grande demais, grave um trecho menor.');
       }
       await widget.onSave(bytes, _stopwatch.elapsedMilliseconds);
@@ -203,7 +196,6 @@ class _VoiceRecorderCardState extends State<VoiceRecorderCard>
     _ticker?.cancel();
     _amplitude?.cancel();
     _stopwatch.stop();
-    _pulse.stop();
     await _recorder.cancel();
     if (mounted) {
       setState(() => _mode = _audio == null ? _Mode.empty : _Mode.ready);
@@ -248,30 +240,29 @@ class _VoiceRecorderCardState extends State<VoiceRecorderCard>
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+    padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
     decoration: BoxDecoration(
+      color: AppColors.softCream,
       borderRadius: BorderRadius.circular(22),
-      color: RpgColors.plum.withValues(alpha: .45),
-      border: Border.all(color: RpgColors.gold.withValues(alpha: .3)),
+      border: Border.all(color: AppColors.sand),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
+        const Row(
           children: [
-            const Icon(Icons.record_voice_over_rounded, color: RpgColors.gold),
-            const SizedBox(width: 10),
-            Text('Voz do personagem', style: RpgText.title(size: 16)),
+            Icon(Icons.record_voice_over_rounded, color: AppColors.purple),
+            SizedBox(width: 10),
+            Text(
+              'Voz do personagem',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+            ),
           ],
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         AnimatedSize(
-          duration: const Duration(milliseconds: 280),
-          curve: Curves.easeOutCubic,
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 280),
-            child: KeyedSubtree(key: ValueKey(_mode), child: _content()),
-          ),
+          duration: const Duration(milliseconds: 220),
+          child: _content(),
         ),
       ],
     ),
@@ -279,79 +270,61 @@ class _VoiceRecorderCardState extends State<VoiceRecorderCard>
 
   Widget _content() => switch (_mode) {
     _Mode.loading || _Mode.busy => const Padding(
-      padding: EdgeInsets.symmetric(vertical: 18),
-      child: Center(child: CircularProgressIndicator(color: RpgColors.gold)),
+      padding: EdgeInsets.symmetric(vertical: 14),
+      child: Center(child: CircularProgressIndicator()),
     ),
-    _Mode.empty => Column(
-      children: [
-        Text(
-          'Grave você imitando a voz do NPC para lembrar na hora da sessão.',
-          textAlign: TextAlign.center,
-          style: RpgText.body(
-            size: 15,
-            color: RpgColors.parchmentDim,
-            style: FontStyle.italic,
-          ),
+    _Mode.empty => Align(
+      alignment: Alignment.centerLeft,
+      child: FilledButton.icon(
+        onPressed: _startRecording,
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.orange,
+          foregroundColor: Colors.white,
         ),
-        const SizedBox(height: 14),
-        FilledButton.icon(
-          onPressed: _startRecording,
-          icon: const Icon(Icons.mic_rounded),
-          label: const Text('Gravar voz'),
-        ),
-      ],
+        icon: const Icon(Icons.mic_rounded),
+        label: const Text('Gravar voz'),
+      ),
     ),
     _Mode.recording => Column(
       children: [
         SizedBox(
-          height: 46,
+          height: 40,
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               for (final level in _levels)
                 Expanded(
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 110),
                     margin: const EdgeInsets.symmetric(horizontal: 1.5),
-                    height: 6 + 40 * level,
+                    height: 4 + 34 * level,
                     decoration: BoxDecoration(
+                      color: AppColors.orange,
                       borderRadius: BorderRadius.circular(4),
-                      gradient: const LinearGradient(
-                        begin: Alignment.bottomCenter,
-                        end: Alignment.topCenter,
-                        colors: [RpgColors.amethyst, RpgColors.gold],
-                      ),
                     ),
                   ),
                 ),
             ],
           ),
         ),
-        const SizedBox(height: 10),
-        Text(
-          '${_format(_stopwatch.elapsed)} / ${_format(_maxDuration)}',
-          style: RpgText.title(size: 15, color: RpgColors.parchment),
-        ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
+        Text('${_format(_stopwatch.elapsed)} / ${_format(_maxDuration)}'),
+        const SizedBox(height: 8),
         Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisAlignment: MainAxisAlignment.end,
           children: [
             TextButton(
               onPressed: _cancelRecording,
               child: const Text('Cancelar'),
             ),
-            const SizedBox(width: 14),
-            ScaleTransition(
-              scale: Tween(begin: 1.0, end: 1.12).animate(_pulse),
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: RpgColors.blood,
-                  foregroundColor: RpgColors.parchment,
-                ),
-                onPressed: _stopRecording,
-                icon: const Icon(Icons.stop_rounded),
-                label: const Text('Parar e salvar'),
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.redAccent,
+                foregroundColor: Colors.white,
               ),
+              onPressed: _stopRecording,
+              icon: const Icon(Icons.stop_rounded),
+              label: const Text('Parar e salvar'),
             ),
           ],
         ),
@@ -361,23 +334,15 @@ class _VoiceRecorderCardState extends State<VoiceRecorderCard>
       children: [
         Row(
           children: [
-            Material(
-              color: RpgColors.gold,
-              shape: const CircleBorder(),
-              child: IconButton(
-                iconSize: 30,
-                color: RpgColors.ink,
-                tooltip: _playing ? 'Pausar' : 'Ouvir',
-                onPressed: _togglePlay,
-                icon: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 200),
-                  transitionBuilder: (child, animation) =>
-                      ScaleTransition(scale: animation, child: child),
-                  child: Icon(
-                    _playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    key: ValueKey(_playing),
-                  ),
-                ),
+            IconButton.filled(
+              style: IconButton.styleFrom(
+                backgroundColor: AppColors.orange,
+                foregroundColor: Colors.white,
+              ),
+              tooltip: _playing ? 'Pausar' : 'Ouvir',
+              onPressed: _togglePlay,
+              icon: Icon(
+                _playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
               ),
             ),
             Expanded(
@@ -396,44 +361,26 @@ class _VoiceRecorderCardState extends State<VoiceRecorderCard>
                       ),
               ),
             ),
+            Text(
+              '${_format(_position)} / ${_format(_duration)}',
+              style: const TextStyle(color: AppColors.muted, fontSize: 13),
+            ),
           ],
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const SizedBox(width: 52),
-              Text(
-                '${_format(_position)} / ${_format(_duration)}',
-                style: RpgText.body(size: 14, color: RpgColors.parchmentDim),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 6),
         Row(
           children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _startRecording,
-                icon: const Icon(Icons.mic_rounded),
-                label: const Text('Regravar'),
-              ),
+            TextButton.icon(
+              onPressed: _startRecording,
+              icon: const Icon(Icons.mic_rounded),
+              label: const Text('Regravar'),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: RpgColors.blood,
-                  side: BorderSide(
-                    color: RpgColors.blood.withValues(alpha: .6),
-                  ),
-                ),
-                onPressed: _delete,
-                icon: const Icon(Icons.delete_outline_rounded),
-                label: const Text('Apagar'),
-              ),
+            const Spacer(),
+            TextButton.icon(
+              style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
+              onPressed: _delete,
+              icon: const Icon(Icons.delete_outline_rounded),
+              label: const Text('Apagar'),
             ),
           ],
         ),

@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../rpg/rpg_models.dart';
 import '../services/update_service.dart';
 import '../services/user_preferences.dart';
 import '../theme/app_colors.dart';
@@ -61,6 +63,13 @@ class SettingsPage extends StatelessWidget {
                   onChanged: (value) =>
                       UserPreferences.set('showAlarms', value),
                 ),
+                if (RpgAccess.isMaster(FirebaseAuth.instance.currentUser))
+                  _SettingSwitch(
+                    icon: Icons.auto_stories_rounded,
+                    title: 'Grimório',
+                    value: UserPreferences.value(data, 'showRpg'),
+                    onChanged: (value) => UserPreferences.set('showRpg', value),
+                  ),
                 const SizedBox(height: 26),
                 const _SectionTitle('Contadores'),
                 const SizedBox(height: 8),

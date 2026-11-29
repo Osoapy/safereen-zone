@@ -3,10 +3,10 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../services/media_codec.dart';
+import '../theme/app_colors.dart';
 import 'rpg_models.dart';
 import 'rpg_repository.dart';
-import 'rpg_theme.dart';
-import 'rpg_widgets.dart';
 
 /// Criar/editar ficha. Ao salvar, devolve o id da ficha.
 class EntryEditorPage extends StatefulWidget {
@@ -36,8 +36,10 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   );
   late String? _categoryId =
       widget.entry?.categoryId ?? widget.initialCategoryId;
-  late Uint8List? _image = widget.entry?.image;
-  bool _imageChanged = false;
+  late Uint8List? _preview = widget.entry?.image;
+
+  /// null = não mudou; '' = remover; base64 = nova imagem.
+  String? _newImage;
   bool _saving = false;
 
   @override
@@ -55,75 +57,53 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   }
 
   Future<void> _pickImage() async {
-    final source = await showModalBottomSheet<ImageSource?>(
+    final source = await showModalBottomSheet<Object>(
       context: context,
+      backgroundColor: AppColors.softCream,
       builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'Retrato',
-                style: RpgText.title(size: 19, color: RpgColors.gold),
-              ),
-              const SizedBox(height: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_rounded),
+              title: const Text('Escolher da galeria'),
+              onTap: () => Navigator.pop(context, ImageSource.gallery),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_camera_rounded),
+              title: const Text('Tirar foto'),
+              onTap: () => Navigator.pop(context, ImageSource.camera),
+            ),
+            if (_preview != null)
               ListTile(
                 leading: const Icon(
-                  Icons.photo_library_rounded,
-                  color: RpgColors.gold,
+                  Icons.hide_image_rounded,
+                  color: Colors.redAccent,
                 ),
-                title: Text('Escolher da galeria', style: RpgText.body()),
-                onTap: () => Navigator.pop(context, ImageSource.gallery),
+                title: const Text('Remover imagem'),
+                onTap: () => Navigator.pop(context, 'remove'),
               ),
-              ListTile(
-                leading: const Icon(
-                  Icons.photo_camera_rounded,
-                  color: RpgColors.gold,
-                ),
-                title: Text('Tirar foto', style: RpgText.body()),
-                onTap: () => Navigator.pop(context, ImageSource.camera),
-              ),
-              if (_image != null)
-                ListTile(
-                  leading: const Icon(
-                    Icons.hide_image_rounded,
-                    color: RpgColors.blood,
-                  ),
-                  title: Text('Remover imagem', style: RpgText.body()),
-                  onTap: () {
-                    Navigator.pop(context);
-                    setState(() {
-                      _image = null;
-                      _imageChanged = true;
-                    });
-                  },
-                ),
-            ],
-          ),
+          ],
         ),
       ),
     );
     if (source == null) return;
-    try {
-      final picked = await ImagePicker().pickImage(
-        source: source,
-        maxWidth: 1080,
-        maxHeight: 1440,
-        imageQuality: 74,
-      );
-      if (picked == null) return;
-      final bytes = await picked.readAsBytes();
-      if (bytes.length > RpgRepository.maxBlobBytes) {
-        _message('Imagem grande demais (máx. 900 KB). Tente outra.');
-        return;
-      }
+    if (source == 'remove') {
       setState(() {
-        _image = bytes;
-        _imageChanged = true;
+        _preview = null;
+        _newImage = '';
+      });
+      return;
+    }
+    try {
+      final encoded = await MediaCodec.pickImage(source as ImageSource);
+      if (encoded == null) return;
+      setState(() {
+        _newImage = encoded;
+        _preview = MediaCodec.decode(encoded);
       });
     } catch (error) {
-      _message('Não foi possível abrir a imagem: $error');
+      _message('Não foi possível usar a imagem: $error');
     }
   }
 
@@ -142,7 +122,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
         age: _age.text.trim(),
         description: _description.text.trim(),
         categoryId: _categoryId,
-        image: _imageChanged ? (_image ?? Uint8List(0)) : null,
+        image: _newImage,
       );
       if (mounted) Navigator.pop(context, id);
     } catch (error) {
@@ -152,188 +132,121 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final category = widget.categories
-        .where((c) => c.id == _categoryId)
-        .firstOrNull;
-    return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: AppBar(
-        title: Text(widget.entry == null ? 'Nova ficha' : 'Editar ficha'),
-      ),
-      body: RpgBackground(
-        child: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(22, 12, 22, 40),
-            children: [
-              Center(
-                child: SizedBox(
-                  width: 200,
-                  height: 260,
-                  child: RpgFrame(
-                    onTap: _pickImage,
-                    radius: 26,
-                    child: Stack(
-                      fit: StackFit.expand,
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(widget.entry == null ? 'Nova ficha' : 'Editar ficha'),
+      backgroundColor: Colors.transparent,
+    ),
+    body: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 620),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(22, 8, 22, 40),
+          children: [
+            Center(
+              child: Material(
+                color: AppColors.purple.withValues(alpha: .12),
+                borderRadius: BorderRadius.circular(26),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: _pickImage,
+                  child: SizedBox(
+                    width: 170,
+                    height: 210,
+                    child: _preview == null
+                        ? const Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.add_a_photo_rounded,
+                                size: 42,
+                                color: AppColors.purple,
+                              ),
+                              SizedBox(height: 8),
+                              Text(
+                                'Adicionar imagem',
+                                style: TextStyle(color: AppColors.purple),
+                              ),
+                            ],
+                          )
+                        : Image.memory(_preview!, fit: BoxFit.cover),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 22),
+            TextField(
+              controller: _name,
+              autofocus: widget.entry == null,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Nome'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _age,
+              decoration: const InputDecoration(labelText: 'Idade'),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String?>(
+              initialValue: _categoryId,
+              decoration: const InputDecoration(labelText: 'Categoria'),
+              items: [
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text('Sem categoria'),
+                ),
+                for (final c in widget.categories)
+                  DropdownMenuItem<String?>(
+                    value: c.id,
+                    child: Row(
                       children: [
-                        Hero(
-                          tag: 'entry-image-${widget.entry?.id ?? 'new'}',
-                          child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 350),
-                            child: _image == null
-                                ? DecoratedBox(
-                                    key: const ValueKey('empty'),
-                                    decoration: const BoxDecoration(
-                                      gradient: LinearGradient(
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
-                                        colors: [
-                                          RpgColors.royal,
-                                          RpgColors.abyss,
-                                        ],
-                                      ),
-                                    ),
-                                    child: Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Icon(
-                                          category?.iconData ??
-                                              Icons.add_a_photo_rounded,
-                                          size: 56,
-                                          color: RpgColors.gold.withValues(
-                                            alpha: .8,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 10),
-                                        Text(
-                                          'Adicionar retrato',
-                                          style: RpgText.title(
-                                            size: 14,
-                                            color: RpgColors.parchmentDim,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  )
-                                : Image.memory(
-                                    _image!,
-                                    key: ValueKey(_image.hashCode),
-                                    fit: BoxFit.cover,
-                                  ),
-                          ),
-                        ),
-                        Positioned(
-                          right: 10,
-                          bottom: 10,
-                          child: Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: const BoxDecoration(
-                              shape: BoxShape.circle,
-                              gradient: RpgColors.goldGradient,
-                            ),
-                            child: const Icon(
-                              Icons.photo_camera_rounded,
-                              size: 20,
-                              color: RpgColors.ink,
-                            ),
-                          ),
-                        ),
+                        Icon(c.iconData, size: 18, color: AppColors.purple),
+                        const SizedBox(width: 8),
+                        Text(c.name),
                       ],
                     ),
                   ),
-                ),
-              ),
-              const SizedBox(height: 26),
-              TextField(
-                controller: _name,
-                autofocus: widget.entry == null,
-                textCapitalization: TextCapitalization.words,
-                style: RpgText.title(size: 18),
-                decoration: const InputDecoration(
-                  labelText: 'Nome',
-                  prefixIcon: Icon(Icons.badge_rounded),
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _age,
-                style: RpgText.body(),
-                decoration: const InputDecoration(
-                  labelText: 'Idade (ex.: 34 anos, milenar)',
-                  prefixIcon: Icon(Icons.hourglass_bottom_rounded),
-                ),
-              ),
-              const SizedBox(height: 14),
-              DropdownButtonFormField<String?>(
-                initialValue: _categoryId,
-                dropdownColor: RpgColors.abyss,
-                style: RpgText.body(),
-                decoration: const InputDecoration(
-                  labelText: 'Categoria',
-                  prefixIcon: Icon(Icons.category_rounded),
-                ),
-                items: [
-                  DropdownMenuItem<String?>(
-                    value: null,
-                    child: Text('Sem categoria', style: RpgText.body()),
-                  ),
-                  for (final c in widget.categories)
-                    DropdownMenuItem<String?>(
-                      value: c.id,
-                      child: Row(
-                        children: [
-                          Icon(c.iconData, size: 18, color: RpgColors.gold),
-                          const SizedBox(width: 8),
-                          Text(c.name, style: RpgText.body()),
-                        ],
-                      ),
-                    ),
-                ],
-                onChanged: (value) => setState(() => _categoryId = value),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _description,
-                minLines: 5,
-                maxLines: 12,
-                textCapitalization: TextCapitalization.sentences,
-                style: RpgText.body(),
-                decoration: const InputDecoration(
-                  labelText: 'Descrição, segredos, ganchos…',
-                  alignLabelWithHint: true,
-                ),
-              ),
-              const SizedBox(height: 26),
-              FilledButton.icon(
-                onPressed: _saving ? null : _save,
-                icon: _saving
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: RpgColors.ink,
-                        ),
-                      )
-                    : const Icon(Icons.history_edu_rounded),
-                label: Text(_saving ? 'Escrevendo…' : 'Salvar ficha'),
-              ),
-              if (widget.entry == null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  'Depois de salvar você poderá gravar a voz do personagem.',
-                  textAlign: TextAlign.center,
-                  style: RpgText.body(
-                    size: 14,
-                    color: RpgColors.parchmentDim,
-                    style: FontStyle.italic,
-                  ),
-                ),
               ],
+              onChanged: (value) => setState(() => _categoryId = value),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _description,
+              minLines: 4,
+              maxLines: 12,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Descrição',
+                alignLabelWithHint: true,
+              ),
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: _saving ? null : _save,
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.orange,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+              icon: _saving
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.check_rounded),
+              label: Text(_saving ? 'Salvando…' : 'Salvar'),
+            ),
+            if (widget.entry == null) ...[
+              const SizedBox(height: 10),
+              const Text(
+                'Depois de salvar você pode gravar a voz.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.muted),
+              ),
             ],
-          ),
+          ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }

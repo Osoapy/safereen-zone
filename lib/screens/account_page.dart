@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../services/media_codec.dart';
 import '../theme/app_colors.dart';
 
 class AccountPage extends StatefulWidget {
@@ -32,7 +33,7 @@ class _AccountPageState extends State<AccountPage> {
         .collection('users')
         .doc(_user.uid)
         .get();
-    final bytes = (profile.data()?['avatar'] as Blob?)?.bytes;
+    final bytes = MediaCodec.decode(profile.data()?['avatar']);
     if (mounted) setState(() => _avatarBytes = bytes);
   }
 
@@ -51,24 +52,21 @@ class _AccountPageState extends State<AccountPage> {
   }
 
   Future<void> _changePhoto() async {
-    final image = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      imageQuality: 82,
-      maxWidth: 1200,
-    );
-    if (image == null) return;
+    final String? encoded;
+    try {
+      encoded = await MediaCodec.pickImage(ImageSource.gallery);
+    } on StateError catch (error) {
+      _message(error.message);
+      return;
+    }
+    if (encoded == null) return;
     setState(() => _busy = true);
     try {
-      final bytes = await image.readAsBytes();
-      if (bytes.lengthInBytes > 900000) {
-        _message('Escolha uma imagem menor que 900 KB.');
-        return;
-      }
       await FirebaseFirestore.instance.collection('users').doc(_user.uid).set({
-        'avatar': Blob(bytes),
+        'avatar': encoded,
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
-      if (mounted) setState(() => _avatarBytes = bytes);
+      if (mounted) setState(() => _avatarBytes = MediaCodec.decode(encoded));
       _message('Foto atualizada.');
     } on FirebaseException catch (error) {
       _message(_firebaseMessage(error.code));

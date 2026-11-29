@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../services/media_codec.dart';
 import 'rpg_models.dart';
 
 /// Acesso ao Firestore do módulo de RPG.
@@ -10,15 +11,13 @@ import 'rpg_models.dart';
 /// Estrutura (coberta pela regra `match /rpg/{uid}/{document=**}`):
 ///   rpg/{uid}/campaigns/{campaignId}
 ///     categories/{categoryId}
-///     entries/{entryId}               (imagem como Blob, até ~900 KB)
-///       media/voice                   (áudio AAC como Blob, até ~900 KB)
+///     entries/{entryId}               (imagem JPEG comprimida, em base64)
+///       media/voice                   (áudio AAC, em base64)
 ///
 /// Sem Firebase Storage (exige plano pago); por isso os limites de tamanho.
 /// O cache offline do Firestore mantém tudo disponível sem internet.
 class RpgRepository {
   RpgRepository() : _uid = FirebaseAuth.instance.currentUser!.uid;
-
-  static const maxBlobBytes = 900 * 1024;
 
   final String _uid;
   final _db = FirebaseFirestore.instance;
@@ -143,7 +142,7 @@ class RpgRepository {
           .snapshots()
           .map((doc) => doc.exists ? RpgEntry.fromDoc(doc) : null);
 
-  /// Cria ou atualiza. `image`: null mantém, bytes vazios removem.
+  /// Cria ou atualiza. `image` (base64): null mantém, vazio remove.
   /// `voice`: null mantém, bytes vazios removem.
   Future<String> saveEntry(
     String campaignId, {
@@ -152,7 +151,7 @@ class RpgRepository {
     required String description,
     required String age,
     required String? categoryId,
-    Uint8List? image,
+    String? image,
     Uint8List? voice,
     int voiceMs = 0,
   }) async {
@@ -168,8 +167,7 @@ class RpgRepository {
       'updatedAt': FieldValue.serverTimestamp(),
       if (id == null) 'createdAt': FieldValue.serverTimestamp(),
       if (id == null && voice == null) 'hasVoice': false,
-      if (image != null)
-        'image': image.isEmpty ? FieldValue.delete() : Blob(image),
+      if (image != null) 'image': image.isEmpty ? FieldValue.delete() : image,
     };
     await ref.set(data, SetOptions(merge: true));
     if (voice != null) await saveVoice(campaignId, ref.id, voice, voiceMs);
@@ -187,7 +185,7 @@ class RpgRepository {
 
   Future<Uint8List?> loadVoice(String campaignId, String entryId) async {
     final doc = await _voice(campaignId, entryId).get();
-    return (doc.data()?['audio'] as Blob?)?.bytes;
+    return MediaCodec.decode(doc.data()?['audio']);
   }
 
   /// Bytes vazios apagam a voz.
@@ -204,7 +202,7 @@ class RpgRepository {
       batch.update(entry, {'hasVoice': false, 'voiceMs': 0});
     } else {
       batch.set(_voice(campaignId, entryId), {
-        'audio': Blob(audio),
+        'audio': MediaCodec.encode(audio),
         'mime': 'audio/mp4',
         'durationMs': durationMs,
         'updatedAt': FieldValue.serverTimestamp(),

@@ -4,6 +4,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../services/media_codec.dart';
+
 /// Quem pode ver o módulo de RPG. A mesma regra está no Firestore
 /// (firestore.rules), então esconder na interface não é a única barreira.
 abstract final class RpgAccess {
@@ -124,7 +126,7 @@ class RpgEntry {
       description: data['description'] as String? ?? '',
       age: data['age'] as String? ?? '',
       categoryId: data['categoryId'] as String?,
-      image: (data['image'] as Blob?)?.bytes,
+      image: MediaCodec.decode(data['image']),
       hasVoice: data['hasVoice'] as bool? ?? false,
       voiceMs: (data['voiceMs'] as num?)?.toInt() ?? 0,
     );
