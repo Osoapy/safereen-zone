@@ -1,8 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../services/update_service.dart';
 import '../services/user_preferences.dart';
 import '../theme/app_colors.dart';
+import '../widgets/update_dialog.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
@@ -81,6 +83,12 @@ class SettingsPage extends StatelessWidget {
                   onChanged: (value) =>
                       UserPreferences.set('confirmDelete', value),
                 ),
+                if (UpdateService.isSupported) ...[
+                  const SizedBox(height: 26),
+                  const _SectionTitle('Sobre o app'),
+                  const SizedBox(height: 8),
+                  const _UpdateTile(),
+                ],
               ],
             ),
           ),
@@ -131,6 +139,55 @@ class _SettingSwitch extends StatelessWidget {
         value: value,
         onChanged: onChanged,
       ),
+    ),
+  );
+}
+
+class _UpdateTile extends StatefulWidget {
+  const _UpdateTile();
+
+  @override
+  State<_UpdateTile> createState() => _UpdateTileState();
+}
+
+class _UpdateTileState extends State<_UpdateTile> {
+  String _version = '…';
+  bool _checking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    UpdateService.installedVersion().then((value) {
+      if (mounted) setState(() => _version = value.name);
+    });
+  }
+
+  Future<void> _check() async {
+    setState(() => _checking = true);
+    await UpdatePrompt.checkManually(context);
+    if (mounted) setState(() => _checking = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: AppColors.softCream,
+    borderRadius: BorderRadius.circular(20),
+    clipBehavior: Clip.antiAlias,
+    child: ListTile(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: AppColors.sand),
+      ),
+      leading: const Icon(Icons.system_update_rounded, color: AppColors.purple),
+      title: const Text('Procurar atualizações'),
+      subtitle: Text('Versão instalada: $_version'),
+      trailing: _checking
+          ? const SizedBox.square(
+              dimension: 22,
+              child: CircularProgressIndicator(strokeWidth: 2.4),
+            )
+          : const Icon(Icons.chevron_right_rounded),
+      onTap: _checking ? null : _check,
     ),
   );
 }

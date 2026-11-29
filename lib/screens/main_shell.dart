@@ -1,11 +1,11 @@
-import 'dart:typed_data';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
 import '../widgets/brand_mark.dart';
+import '../widgets/update_dialog.dart';
 import '../services/user_preferences.dart';
 import 'account_page.dart';
 import 'counter_page.dart';
@@ -31,6 +31,11 @@ class _MainShellState extends State<MainShell> {
   void initState() {
     super.initState();
     _loadAvatar();
+    if (kReleaseMode) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => UpdatePrompt.checkOnLaunch(context),
+      );
+    }
   }
 
   @override

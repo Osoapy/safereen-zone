@@ -1,0 +1,144 @@
+# Compila o APK assinado e publica no GitHub Releases ao enviar uma tag vX.Y.Z.
+#
+# Secrets necessários (Settings > Secrets and variables > Actions):
+#   ANDROID_KEYSTORE_BASE64   keystore .jks em base64 (SEMPRE a mesma!)
+#   ANDROID_KEYSTORE_PASSWORD senha da keystore
+#   ANDROID_KEY_ALIAS         alias da chave
+#   ANDROID_KEY_PASSWORD      senha da chave
+#   FIREBASE_JSON             conteúdo do seu firebase.json
+#   RELEASES_TOKEN            token fine-grained com "Contents: read and write"
+#                             no repositório PÚBLICO de releases
+# Variável (aba Variables):
+#   RELEASES_REPO             ex.: Osoapy/safereen-zone-releases
+name: Release APK
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      RELEASES_REPO: ${{ vars.RELEASES_REPO || 'Osoapy/safereen-zone-releases' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Calcular versão a partir da tag
+        id: version
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          NAME="${TAG#v}"
+          if ! [[ "$NAME" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::A tag precisa ser vX.Y.Z (recebido: $TAG)"; exit 1
+          fi
+          MAJOR=${BASH_REMATCH[1]}; MINOR=$((10#${BASH_REMATCH[2]})); PATCH=$((10#${BASH_REMATCH[3]}))
+          if (( MINOR > 999 || PATCH > 999 )); then
+            echo "::error::minor e patch devem ser <= 999"; exit 1
+          fi
+          CODE=$(( 10#$MAJOR * 1000000 + MINOR * 1000 + PATCH ))
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "Versão $NAME (versionCode $CODE)"
+
+      - name: Notas da release (mensagem da tag anotada)
+        run: |
+          git fetch --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+          git tag -l --format='%(contents)' "${GITHUB_REF_NAME}" | sed '/-----BEGIN PGP/,$d' > release-notes.md
+          if [ "$(git cat-file -t "${GITHUB_REF_NAME}")" != "tag" ] || [ ! -s release-notes.md ]; then
+            PREV=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+            if [ -n "$PREV" ]; then RANGE="$PREV..${GITHUB_REF_NAME}"; else RANGE="${GITHUB_REF_NAME}"; fi
+            git log --no-merges --pretty='- %s' -n 30 $RANGE > release-notes.md
+          fi
+          cat release-notes.md
+
+      - name: Verificar secrets
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          FIREBASE: ${{ secrets.FIREBASE_JSON }}
+          TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          missing=0
+          for v in KS KS_PASS ALIAS KEY_PASS FIREBASE TOKEN; do
+            if [ -z "${!v}" ]; then echo "::error::Secret ausente: $v"; missing=1; fi
+          done
+          exit $missing
+
+      - name: Preparar keystore e Firebase
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          FIREBASE: ${{ secrets.FIREBASE_JSON }}
+        run: |
+          echo "$KS" | base64 --decode > android/app/release.jks
+          {
+            echo "storeFile=release.jks"
+            echo "storePassword=$KS_PASS"
+            echo "keyAlias=$ALIAS"
+            echo "keyPassword=$KEY_PASS"
+          } > android/key.properties
+          printf '%s' "$FIREBASE" > firebase.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.4
+          cache: true
+
+      - name: Dependências e testes
+        run: |
+          flutter pub get
+          flutter test
+
+      - name: Build do APK assinado
+        run: |
+          flutter build apk --release \
+            --build-name=${{ steps.version.outputs.name }} \
+            --build-number=${{ steps.version.outputs.code }} \
+            --dart-define-from-file=firebase.json \
+            --dart-define=UPDATE_REPO=${RELEASES_REPO}
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            "dist/safereen-zone-v${{ steps.version.outputs.name }}.apk"
+          # Confere que o APK foi assinado com a keystore de release (não a de debug).
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs dist/*.apk | tee signer.txt
+          if grep -q "CN=Android Debug" signer.txt; then
+            echo "::error::APK assinado com chave de debug"; exit 1
+          fi
+
+      - name: Publicar no GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: ${{ env.RELEASES_REPO }}
+          token: ${{ secrets.RELEASES_TOKEN }}
+          tag_name: ${{ github.ref_name }}
+          name: Safereen Zone ${{ github.ref_name }}
+          body_path: release-notes.md
+          files: dist/*.apk
+          fail_on_unmatched_files: true
+
+      - name: Limpar segredos do runner
+        if: always()
+        run: rm -f android/app/release.jks android/key.properties firebase.json
