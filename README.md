@@ -53,20 +53,12 @@ O Android sempre pede um toque em **Instalar** — fora da Play Store não exist
 atualização 100% silenciosa. Na primeira vez ele também pede para permitir
 **Instalar apps desconhecidos** para o Safereen Zone.
 
-### Por que um repositório separado para releases
-
-Este repositório é privado, e a API do GitHub não entrega releases de
-repositórios privados sem token (e um token dentro do APK vazaria). Por isso o
-workflow publica o APK num repositório **público e vazio**, só de releases
-(padrão: `Osoapy/safereen-zone-releases`). O código continua privado.
-Se um dia tornar este repositório público, basta definir a variável
-`RELEASES_REPO` com o nome dele.
-
 ### Configuração inicial (uma vez só)
 
-1. **Crie o repositório público** `safereen-zone-releases` no GitHub (pode ficar
-   vazio, mas marque "Add a README" para ele ter um commit inicial).
-2. **Gere a keystore** (precisa do JDK; o do Android Studio serve):
+O repositório é público, então o app lê as releases dele mesmo, e o workflow
+publica com o `GITHUB_TOKEN` automático (nenhum token extra).
+
+1. **Gere a keystore** (precisa do JDK; o do Android Studio serve):
 
    ```powershell
    keytool -genkeypair -v -keystore $HOME\safereen-release.jks -alias safereen -keyalg RSA -keysize 4096 -validity 36500
@@ -77,29 +69,22 @@ Se um dia tornar este repositório público, basta definir a variável
    > instala por cima do app: será preciso desinstalar e perder os dados locais.
    > Nunca coloque a keystore neste repositório (`*.jks` já está no `.gitignore`).
 
-3. **Converta a keystore para base64**:
+2. **Converta a keystore para base64**:
 
    ```powershell
    [Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\safereen-release.jks")) | Set-Clipboard
    ```
 
-4. **Crie um token** em GitHub > Settings > Developer settings > *Fine-grained
-   tokens*: acesso só ao repositório `safereen-zone-releases`, permissão
-   **Contents: Read and write**.
-5. Neste repositório, em **Settings > Secrets and variables > Actions**, cadastre:
+3. Neste repositório, em **Settings > Secrets and variables > Actions**, cadastre:
 
    | Secret | Valor |
    | --- | --- |
-   | `ANDROID_KEYSTORE_BASE64` | o base64 copiado no passo 3 |
+   | `ANDROID_KEYSTORE_BASE64` | o base64 copiado no passo 2 |
    | `ANDROID_KEYSTORE_PASSWORD` | senha da keystore |
-   | `ANDROID_KEY_ALIAS` | `safereen` (o alias do passo 2) |
+   | `ANDROID_KEY_ALIAS` | `safereen` (o alias do passo 1) |
    | `ANDROID_KEY_PASSWORD` | senha da chave (igual à da keystore, se não mudou) |
    | `FIREBASE_JSON` | o conteúdo inteiro do seu `firebase.json` |
-   | `RELEASES_TOKEN` | o token do passo 4 |
-
-   Opcional, na aba **Variables**: `RELEASES_REPO` (padrão
-   `Osoapy/safereen-zone-releases`).
-6. **Builds locais com a mesma chave**: crie `android/key.properties` (ignorado
+4. **Builds locais com a mesma chave**: crie `android/key.properties` (ignorado
    pelo Git):
 
    ```properties
@@ -111,7 +96,7 @@ Se um dia tornar este repositório público, basta definir a variável
 
    Sem esse arquivo o build de release cai na chave de debug, e esse APK não
    atualiza o app instalado.
-7. **Uma única vez**: o APK que está no seu celular hoje foi assinado com a chave
+5. **Uma única vez**: o APK que está no seu celular hoje foi assinado com a chave
    de debug. Desinstale-o e instale o primeiro APK gerado pelo workflow. Os dados
    ficam no Firestore e voltam ao entrar na conta (os alarmes são reagendados ao
    abrir o app). Daí em diante as atualizações instalam por cima.
@@ -128,7 +113,7 @@ git push origin v1.2.0
 
 A mensagem da tag vira a nota da release (use linhas com `- ` para listas). Sem
 mensagem, o workflow usa os commits desde a tag anterior. Em uns 10 minutos o
-APK aparece em `safereen-zone-releases` e o celular oferece a atualização ao
+APK aparece em **Releases** deste repositório e o celular oferece a atualização ao
 abrir o app. O `versionCode` é calculado da tag (`v1.2.3` → `1002003`), então
 cada tag precisa ser maior que a anterior; `minor` e `patch` vão até 999.
 

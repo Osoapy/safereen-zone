@@ -27,12 +27,11 @@ class AppRelease {
 ///
 /// O repositório consultado precisa ser **público** (a API não aceita
 /// repositórios privados sem token, e um token dentro do APK vazaria).
-/// Por padrão usamos um repositório só de releases; dá para trocar com
-/// `--dart-define=UPDATE_REPO=usuario/repo`.
+/// Dá para trocar com `--dart-define=UPDATE_REPO=usuario/repo`.
 abstract final class UpdateService {
   static const repository = String.fromEnvironment(
     'UPDATE_REPO',
-    defaultValue: 'Osoapy/safereen-zone-releases',
+    defaultValue: 'Osoapy/safereen-zone',
   );
   static const _channel = MethodChannel('safereen/updater');
 

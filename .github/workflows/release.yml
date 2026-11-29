@@ -6,10 +6,7 @@
 #   ANDROID_KEY_ALIAS         alias da chave
 #   ANDROID_KEY_PASSWORD      senha da chave
 #   FIREBASE_JSON             conteúdo do seu firebase.json
-#   RELEASES_TOKEN            token fine-grained com "Contents: read and write"
-#                             no repositório PÚBLICO de releases
-# Variável (aba Variables):
-#   RELEASES_REPO             ex.: Osoapy/safereen-zone-releases
+# A release é publicada neste mesmo repositório (público) com o GITHUB_TOKEN.
 name: Release APK
 
 on:
@@ -18,7 +15,7 @@ on:
       - 'v*.*.*'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: release-${{ github.ref }}
@@ -28,8 +25,6 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    env:
-      RELEASES_REPO: ${{ vars.RELEASES_REPO || 'Osoapy/safereen-zone-releases' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -70,10 +65,9 @@ jobs:
           ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
           FIREBASE: ${{ secrets.FIREBASE_JSON }}
-          TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
           missing=0
-          for v in KS KS_PASS ALIAS KEY_PASS FIREBASE TOKEN; do
+          for v in KS KS_PASS ALIAS KEY_PASS FIREBASE; do
             if [ -z "${!v}" ]; then echo "::error::Secret ausente: $v"; missing=1; fi
           done
           exit $missing
@@ -117,7 +111,7 @@ jobs:
             --build-name=${{ steps.version.outputs.name }} \
             --build-number=${{ steps.version.outputs.code }} \
             --dart-define-from-file=firebase.json \
-            --dart-define=UPDATE_REPO=${RELEASES_REPO}
+            --dart-define=UPDATE_REPO=${{ github.repository }}
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-release.apk \
             "dist/safereen-zone-v${{ steps.version.outputs.name }}.apk"
@@ -131,8 +125,6 @@ jobs:
       - name: Publicar no GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          repository: ${{ env.RELEASES_REPO }}
-          token: ${{ secrets.RELEASES_TOKEN }}
           tag_name: ${{ github.ref_name }}
           name: Safereen Zone ${{ github.ref_name }}
           body_path: release-notes.md
