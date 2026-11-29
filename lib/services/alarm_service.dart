@@ -23,6 +23,9 @@ abstract final class AlarmService {
 
   static bool get _isAndroid => !kIsWeb && Platform.isAndroid;
 
+  /// Plugin de notificações compartilhado (lembretes de tarefas também usam).
+  static FlutterLocalNotificationsPlugin get notifications => _plugin;
+
   static Future<void> initialize() async {
     if (_initialized || kIsWeb) return;
 
@@ -130,10 +133,19 @@ abstract final class AlarmService {
   static Future<void> syncAll(Iterable<Map<String, dynamic>> alarms) async {
     if (!_isAndroid) return;
     await initialize();
-    // Versões antigas agendavam pelo plugin, com som de notificação.
-    await _plugin.cancelAll();
+    final list = alarms.toList();
+    // Versões antigas agendavam os alarmes pelo plugin (som de notificação).
+    // Cancela só esses ids: o plugin agora também guarda os lembretes de
+    // tarefas, que não podem ser apagados aqui.
+    for (final data in list) {
+      final id = data['notificationId'] as int?;
+      if (id == null) continue;
+      for (var offset = 0; offset <= 7; offset++) {
+        await _plugin.cancel(id: id + offset);
+      }
+    }
     if (!await canScheduleExactAlarms()) return;
-    for (final data in alarms) {
+    for (final data in list) {
       final id = data['notificationId'] as int?;
       final dateTime = data['scheduledAt'] as DateTime?;
       final repeatDays = (data['repeatDays'] as List<dynamic>? ?? const [])

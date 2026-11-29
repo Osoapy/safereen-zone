@@ -60,7 +60,8 @@ abstract final class UpdateService {
   }
 
   static Future<AppRelease?> fetchLatest() async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 10);
     try {
       final request = await client.getUrl(
         Uri.https('api.github.com', '/repos/$repository/releases/latest'),

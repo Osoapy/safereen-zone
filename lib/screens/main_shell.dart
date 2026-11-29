@@ -10,6 +10,7 @@ import '../rpg/rpg_home_page.dart';
 import '../rpg/rpg_models.dart';
 import '../services/alarm_service.dart';
 import '../services/media_codec.dart';
+import '../services/task_reminders.dart';
 import '../services/user_preferences.dart';
 import 'account_page.dart';
 import 'counter_page.dart';
@@ -83,6 +84,22 @@ class _MainShellState extends State<MainShell> {
     } catch (_) {
       // Sem rede: os alarmes já agendados continuam valendo.
     }
+    try {
+      final tasks = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .collection('tasks')
+          .where('reminderId', isNull: false)
+          .get();
+      await TaskReminders.syncAll(
+        tasks.docs.map(
+          (doc) => {
+            ...doc.data(),
+            'reminderAt': (doc.data()['reminderAt'] as Timestamp?)?.toDate(),
+          },
+        ),
+      );
+    } catch (_) {}
   }
 
   Future<void> _openAccount() async {

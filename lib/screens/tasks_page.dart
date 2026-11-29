@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../services/task_reminders.dart';
 import '../services/user_preferences.dart';
 import '../theme/app_colors.dart';
 
@@ -97,67 +98,245 @@ class _TasksPageState extends State<TasksPage> {
     ).showSnackBar(SnackBar(content: Text('$message: $error')));
   }
 
+  static TaskReminder? _reminderOf(Map<String, dynamic> data) =>
+      TaskReminders.fromData({
+        ...data,
+        'reminderAt': (data['reminderAt'] as Timestamp?)?.toDate(),
+      });
+
+  Widget? _reminderLine(Map<String, dynamic> data) {
+    final reminder = _reminderOf(data);
+    if (reminder == null) return null;
+    return Row(
+      children: [
+        Icon(
+          Icons.notifications_active_rounded,
+          size: 15,
+          color: reminder.isActive ? AppColors.green : AppColors.muted,
+        ),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Text(
+            reminder.describe(),
+            style: const TextStyle(color: AppColors.muted, fontSize: 13),
+          ),
+        ),
+      ],
+    );
+  }
+
   Future<void> _openEditor({
     QueryDocumentSnapshot<Map<String, dynamic>>? task,
   }) async {
+    final data = task?.data() ?? const <String, dynamic>{};
     final controller = TextEditingController(
-      text: task?.data()['title'] as String? ?? '',
+      text: data['title'] as String? ?? '',
     );
-    final title = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(task == null ? 'Nova tarefa' : 'Editar tarefa'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(labelText: 'O que precisa fazer?'),
-          onSubmitted: (value) => Navigator.pop(dialogContext, value.trim()),
+    final oldReminder = _reminderOf(data);
+    DateTime? at = oldReminder?.at;
+    final days = <int>{...?oldReminder?.days};
+
+    Future<void> pickTime(
+      BuildContext context,
+      void Function(void Function()) setDialogState,
+    ) async {
+      final now = DateTime.now();
+      var base = at ?? now.add(const Duration(hours: 1));
+      if (days.isEmpty) {
+        final date = await showDatePicker(
+          context: context,
+          initialDate: base.isBefore(now) ? now : base,
+          firstDate: DateTime(now.year, now.month, now.day),
+          lastDate: DateTime(now.year + 5),
+        );
+        if (date == null || !context.mounted) return;
+        base = DateTime(
+          date.year,
+          date.month,
+          date.day,
+          base.hour,
+          base.minute,
+        );
+      }
+      final time = await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay.fromDateTime(base),
+      );
+      if (time == null) return;
+      setDialogState(
+        () => at = DateTime(
+          base.year,
+          base.month,
+          base.day,
+          time.hour,
+          time.minute,
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancelar'),
+      );
+    }
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(task == null ? 'Nova tarefa' : 'Editar tarefa'),
+          content: SizedBox(
+            width: 380,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: controller,
+                    autofocus: task == null,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                      labelText: 'O que precisa fazer?',
+                    ),
+                  ),
+                  if (TaskReminders.supported) ...[
+                    const SizedBox(height: 12),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        at == null
+                            ? Icons.notifications_none_rounded
+                            : Icons.notifications_active_rounded,
+                        color: AppColors.green,
+                      ),
+                      title: const Text('Lembrete'),
+                      subtitle: Text(
+                        at == null
+                            ? 'Nenhum (toque para marcar um horário)'
+                            : TaskReminder(
+                                at: at!,
+                                days: days.toList()..sort(),
+                              ).describe(),
+                      ),
+                      trailing: at == null
+                          ? null
+                          : IconButton(
+                              tooltip: 'Remover lembrete',
+                              icon: const Icon(Icons.close_rounded),
+                              onPressed: () => setDialogState(() {
+                                at = null;
+                                days.clear();
+                              }),
+                            ),
+                      onTap: () => pickTime(context, setDialogState),
+                    ),
+                    if (at != null) ...[
+                      const Text('Repetir'),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 4,
+                        runSpacing: 4,
+                        children: [
+                          for (var day = 1; day <= 7; day++)
+                            FilterChip(
+                              label: Text(TaskReminder.weekdayLabel(day)),
+                              selected: days.contains(day),
+                              onSelected: (selected) => setDialogState(() {
+                                if (selected) {
+                                  days.add(day);
+                                } else {
+                                  days.remove(day);
+                                }
+                              }),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        days.isEmpty
+                            ? 'Uma vez'
+                            : days.length == 7
+                            ? 'Todos os dias'
+                            : 'Toda semana nos dias escolhidos',
+                        style: const TextStyle(color: AppColors.muted),
+                      ),
+                    ],
+                  ],
+                ],
+              ),
+            ),
           ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.pop(dialogContext, controller.text.trim()),
-            child: const Text('Salvar'),
-          ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (controller.text.trim().isEmpty) return;
+                if (at != null &&
+                    days.isEmpty &&
+                    !at!.isAfter(DateTime.now())) {
+                  ScaffoldMessenger.of(this.context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Escolha um horário futuro pro lembrete.'),
+                    ),
+                  );
+                  return;
+                }
+                Navigator.pop(dialogContext, true);
+              },
+              child: const Text('Salvar'),
+            ),
+          ],
+        ),
       ),
     );
+    final title = controller.text.trim();
     controller.dispose();
-    if (title == null || title.isEmpty) return;
+    if (saved != true || title.isEmpty) return;
+    final reminder = at == null
+        ? null
+        : TaskReminder(at: at!, days: days.toList()..sort());
 
     try {
+      final DocumentReference<Map<String, dynamic>> reference;
       if (task != null) {
-        await task.reference.update({
+        reference = task.reference;
+        await reference.update({
           'title': title,
           'updatedAt': FieldValue.serverTimestamp(),
         });
-        return;
-      }
-
-      final newTask = _tasks.doc();
-      final references = [
-        ..._currentTasks.map((item) => item.reference),
-        newTask,
-      ];
-      setState(() {
-        _savingChanges = true;
-        _orderOverride = [..._currentTasks.map((item) => item.id), newTask.id];
-      });
-      try {
-        await _persistOrder(references, newTask: newTask, newTaskTitle: title);
-      } finally {
-        if (mounted) {
-          setState(() {
-            _savingChanges = false;
-            _orderOverride = null;
-          });
+      } else {
+        reference = _tasks.doc();
+        final references = [
+          ..._currentTasks.map((item) => item.reference),
+          reference,
+        ];
+        setState(() {
+          _savingChanges = true;
+          _orderOverride = [
+            ..._currentTasks.map((item) => item.id),
+            reference.id,
+          ];
+        });
+        try {
+          await _persistOrder(
+            references,
+            newTask: reference,
+            newTaskTitle: title,
+          );
+        } finally {
+          if (mounted) {
+            setState(() {
+              _savingChanges = false;
+              _orderOverride = null;
+            });
+          }
         }
       }
+      await _saveReminder(
+        reference,
+        title: title,
+        oldId: data['reminderId'] as int?,
+        reminder: reminder,
+        done: data['done'] as bool? ?? false,
+      );
     } catch (error) {
       if (mounted) {
         setState(() {
@@ -166,6 +345,42 @@ class _TasksPageState extends State<TasksPage> {
         });
       }
       _showError('Não foi possível salvar a tarefa', error);
+    }
+  }
+
+  Future<void> _saveReminder(
+    DocumentReference<Map<String, dynamic>> reference, {
+    required String title,
+    required int? oldId,
+    required TaskReminder? reminder,
+    required bool done,
+  }) async {
+    if (oldId != null) await TaskReminders.cancel(oldId);
+    if (reminder == null) {
+      if (oldId != null) {
+        await reference.update({
+          'reminderId': FieldValue.delete(),
+          'reminderAt': FieldValue.delete(),
+          'reminderDays': FieldValue.delete(),
+        });
+      }
+      return;
+    }
+    final id = oldId ?? TaskReminders.newId();
+    await reference.update({
+      'reminderId': id,
+      'reminderAt': Timestamp.fromDate(reminder.at),
+      'reminderDays': reminder.days,
+    });
+    if (!await TaskReminders.requestPermission()) {
+      _showError(
+        'Lembrete salvo, mas sem permissão',
+        'permita notificações e alarmes exatos',
+      );
+      return;
+    }
+    if (!(done && !reminder.repeats)) {
+      await TaskReminders.schedule(id: id, title: title, reminder: reminder);
     }
   }
 
@@ -178,6 +393,21 @@ class _TasksPageState extends State<TasksPage> {
         'done': done,
         'updatedAt': FieldValue.serverTimestamp(),
       });
+      final data = task.data();
+      final id = data['reminderId'] as int?;
+      final reminder = _reminderOf(data);
+      // Lembrete único some ao concluir; os repetitivos continuam.
+      if (id != null && reminder != null && !reminder.repeats) {
+        if (done) {
+          await TaskReminders.cancel(id);
+        } else {
+          await TaskReminders.schedule(
+            id: id,
+            title: data['title'] as String? ?? 'Tarefa',
+            reminder: reminder,
+          );
+        }
+      }
     } catch (error) {
       _showError('Não foi possível atualizar a tarefa', error);
     }
@@ -194,6 +424,8 @@ class _TasksPageState extends State<TasksPage> {
         _orderOverride = remaining.map((item) => item.id).toList();
       });
       try {
+        final reminderId = task.data()['reminderId'] as int?;
+        if (reminderId != null) await TaskReminders.cancel(reminderId);
         await task.reference.delete();
         await _persistOrder(remaining.map((item) => item.reference).toList());
       } finally {
@@ -337,6 +569,7 @@ class _TasksPageState extends State<TasksPage> {
                                 color: done ? AppColors.muted : AppColors.ink,
                               ),
                             ),
+                            subtitle: _reminderLine(data),
                             onTap: _savingChanges
                                 ? null
                                 : () => _openEditor(task: task),
