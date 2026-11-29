@@ -25,6 +25,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      name: ${{ steps.version.outputs.name }}
+      patch: ${{ steps.version.outputs.patch }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,6 +48,7 @@ jobs:
           CODE=$(( 10#$MAJOR * 1000000 + MINOR * 1000 + PATCH ))
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "patch=$PATCH" >> "$GITHUB_OUTPUT"
           echo "Versão $NAME (versionCode $CODE)"
 
       - name: Notas da release (mensagem da tag anotada)
@@ -134,3 +138,50 @@ jobs:
       - name: Limpar segredos do runner
         if: always()
         run: rm -f android/app/release.jks android/key.properties firebase.json
+
+  # Versão para PC (Windows). Roda depois do Android e só anexa o .zip à mesma
+  # release: se falhar, o APK já está publicado.
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.4
+          cache: true
+
+      - name: Firebase
+        shell: bash
+        env:
+          FIREBASE: ${{ secrets.FIREBASE_JSON }}
+        run: printf '%s' "$FIREBASE" > firebase.json
+
+      - name: Build do Windows
+        shell: bash
+        run: |
+          flutter pub get
+          # No Windows o build-number entra na versão do .exe (máx. 65535).
+          flutter build windows --release             --build-name=${{ needs.build.outputs.name }}             --build-number=${{ needs.build.outputs.patch }}             --dart-define-from-file=firebase.json             --dart-define=UPDATE_REPO=${{ github.repository }}
+
+      - name: Compactar
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path build/windows/x64/runner/Release/* `
+            -DestinationPath "dist/safereen-zone-v${{ needs.build.outputs.name }}-windows.zip"
+
+      - name: Anexar à release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: dist/*.zip
+          fail_on_unmatched_files: true
+
+      - name: Limpar
+        if: always()
+        shell: bash
+        run: rm -f firebase.json
