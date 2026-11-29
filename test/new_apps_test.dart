@@ -2,17 +2,13 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:safereen_zone/screens/expenses_page.dart';
-import 'package:safereen_zone/screens/habits_page.dart';
+import 'package:safereen_zone/screens/timers_page.dart';
+import 'package:safereen_zone/services/day_key.dart';
 import 'package:safereen_zone/services/media_codec.dart';
 import 'package:safereen_zone/services/task_reminders.dart';
 
 void main() {
-  test('habit streak counts consecutive days ending today or yesterday', () {
-    final today = DateTime(2026, 11, 30);
-    final done = {'2026-11-28', '2026-11-29', '2026-11-30', '2026-11-25'};
-    expect(habitStreak(done, today), 3);
-    expect(habitStreak({'2026-11-29', '2026-11-28'}, today), 2);
-    expect(habitStreak({'2026-11-27'}, today), 0);
+  test('day key is zero padded', () {
     expect(dayKey(DateTime(2026, 1, 5)), '2026-01-05');
   });
 
@@ -43,5 +39,12 @@ void main() {
       TaskReminder(at: at, days: [1, 2, 3, 4, 5, 6, 7]).describe(),
       '08:05 · todo dia',
     );
+  });
+
+  test('timer format', () {
+    expect(formatTimer(const Duration(minutes: 25)), '25:00');
+    expect(formatTimer(const Duration(seconds: 30)), '0:30');
+    expect(formatTimer(const Duration(hours: 1, minutes: 5)), '1:05:00');
+    expect(formatTimer(const Duration(seconds: -3)), '0:00');
   });
 }

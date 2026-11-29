@@ -10,7 +10,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../services/alarm_service.dart';
 import '../theme/app_colors.dart';
-import 'habits_page.dart' show dayKey;
+import '../services/day_key.dart';
 
 enum _Phase { focus, rest }
 

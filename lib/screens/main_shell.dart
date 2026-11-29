@@ -16,9 +16,9 @@ import 'account_page.dart';
 import 'counter_page.dart';
 import 'expenses_page.dart';
 import 'focus_page.dart';
-import 'habits_page.dart';
 import 'journal_page.dart';
 import 'tasks_page.dart';
+import 'timers_page.dart';
 import 'settings_page.dart';
 import 'sudoku_page.dart';
 import 'alarms_page.dart';
@@ -81,6 +81,7 @@ class _MainShellState extends State<MainShell> {
           (doc) => {
             ...doc.data(),
             'scheduledAt': (doc.data()['scheduledAt'] as Timestamp?)?.toDate(),
+            'skipUntil': (doc.data()['skipUntil'] as Timestamp?)?.toDate(),
           },
         ),
       );
@@ -123,336 +124,353 @@ class _MainShellState extends State<MainShell> {
     final greetingName = displayName.isNotEmpty
         ? displayName.split(RegExp(r'\s+')).first
         : 'bem-vindo';
-    return Scaffold(
-      body: SafeArea(
-        child: CustomScrollView(
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(22, 18, 22, 8),
-              sliver: SliverToBoxAdapter(
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        const Expanded(child: BrandMark(compact: true)),
-                        const SizedBox(width: 12),
-                        Tooltip(
-                          message: email.isNotEmpty ? email : 'Minha conta',
-                          child: InkWell(
-                            onTap: _openAccount,
-                            borderRadius: BorderRadius.circular(99),
-                            child: CircleAvatar(
-                              backgroundColor: AppColors.purple,
-                              foregroundColor: Colors.white,
-                              backgroundImage: _avatarBytes != null
-                                  ? MemoryImage(_avatarBytes!)
-                                  : const AssetImage('assets/user.png'),
+    return PopScope(
+      canPop: _query.isEmpty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _search.clear();
+        FocusScope.of(context).unfocus();
+        setState(() => _query = '');
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(22, 18, 22, 8),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          const Expanded(child: BrandMark(compact: true)),
+                          const SizedBox(width: 12),
+                          Tooltip(
+                            message: email.isNotEmpty ? email : 'Minha conta',
+                            child: InkWell(
+                              onTap: _openAccount,
+                              borderRadius: BorderRadius.circular(99),
+                              child: CircleAvatar(
+                                backgroundColor: AppColors.purple,
+                                foregroundColor: Colors.white,
+                                backgroundImage: _avatarBytes != null
+                                    ? MemoryImage(_avatarBytes!)
+                                    : const AssetImage('assets/user.png'),
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    TextField(
-                      controller: _search,
-                      onChanged: (value) =>
-                          setState(() => _query = value.trim().toLowerCase()),
-                      decoration: InputDecoration(
-                        hintText: 'Pesquisar apps',
-                        prefixIcon: const Icon(Icons.search_rounded),
-                        suffixIcon: _query.isEmpty
-                            ? null
-                            : IconButton(
-                                tooltip: 'Limpar pesquisa',
-                                onPressed: () {
-                                  _search.clear();
-                                  setState(() => _query = '');
-                                },
-                                icon: const Icon(Icons.close_rounded),
-                              ),
-                        isDense: true,
+                        ],
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _search,
+                        onChanged: (value) =>
+                            setState(() => _query = value.trim().toLowerCase()),
+                        decoration: InputDecoration(
+                          hintText: 'Pesquisar apps',
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          suffixIcon: _query.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Limpar pesquisa',
+                                  onPressed: () {
+                                    _search.clear();
+                                    setState(() => _query = '');
+                                  },
+                                  icon: const Icon(Icons.close_rounded),
+                                ),
+                          isDense: true,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(22, 16, 22, 28),
-              sliver: SliverToBoxAdapter(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 850),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          'Olá, $greetingName!',
-                          style: const TextStyle(
-                            fontSize: 34,
-                            fontWeight: FontWeight.w700,
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(22, 16, 22, 28),
+                sliver: SliverToBoxAdapter(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 850),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'Olá, $greetingName!',
+                            style: const TextStyle(
+                              fontSize: 34,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'O que você quer abrir hoje?',
-                          style: TextStyle(
-                            color: AppColors.muted,
-                            fontSize: 17,
+                          const SizedBox(height: 6),
+                          const Text(
+                            'O que você quer abrir hoje?',
+                            style: TextStyle(
+                              color: AppColors.muted,
+                              fontSize: 17,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 30),
-                        StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                          stream: UserPreferences.stream,
-                          builder: (context, preferences) => LayoutBuilder(
-                            builder: (context, constraints) {
-                              final wide = constraints.maxWidth >= 620;
-                              final settings = preferences.data?.data();
-                              final cards = <({String key, _AppCard card})>[
-                                if (UserPreferences.value(
-                                  settings,
-                                  'showCounters',
-                                ))
+                          const SizedBox(height: 30),
+                          StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                            stream: UserPreferences.stream,
+                            builder: (context, preferences) => LayoutBuilder(
+                              builder: (context, constraints) {
+                                final wide = constraints.maxWidth >= 620;
+                                final settings = preferences.data?.data();
+                                final cards = <({String key, _AppCard card})>[
+                                  if (UserPreferences.value(
+                                    settings,
+                                    'showCounters',
+                                  ))
+                                    (
+                                      key: 'contadores contador',
+                                      card: _AppCard(
+                                        title: 'Contadores',
+                                        description:
+                                            'Crie e acompanhe tudo que importa para você.',
+                                        icon: Icons.add_chart_rounded,
+                                        onTap: () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) => const CounterPage(),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  if (UserPreferences.value(
+                                    settings,
+                                    'showTasks',
+                                  ))
+                                    (
+                                      key: 'lista de tarefas tarefas ordenar',
+                                      card: _AppCard(
+                                        title: 'Lista de tarefas',
+                                        description:
+                                            'Organize e reordene tarefas com números automáticos.',
+                                        icon:
+                                            Icons.format_list_numbered_rounded,
+                                        onTap: () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) => const TasksPage(),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  if (UserPreferences.value(
+                                    settings,
+                                    'showJournal',
+                                  ))
+                                    (
+                                      key: 'meu diário journal notas',
+                                      card: _AppCard(
+                                        title: 'Meu diário',
+                                        description:
+                                            'Registre seus dias, pensamentos e moods.',
+                                        icon: Icons.auto_stories_rounded,
+                                        onTap: () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) => const JournalPage(),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  if (UserPreferences.value(
+                                    settings,
+                                    'showSudoku',
+                                  ))
+                                    (
+                                      key: 'sudoku números jogo quebra cabeça',
+                                      card: _AppCard(
+                                        title: 'Sudoku',
+                                        description:
+                                            'Gere desafios novos em três níveis de dificuldade.',
+                                        icon: Icons.grid_on_rounded,
+                                        onTap: () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) => const SudokuPage(),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  if (UserPreferences.value(
+                                    settings,
+                                    'showAlarms',
+                                  ))
+                                    (
+                                      key: 'alarmes despertador música',
+                                      card: _AppCard(
+                                        title: 'Alarmes',
+                                        description:
+                                            'Agende alarmes com sua música personalizada.',
+                                        icon: Icons.alarm_rounded,
+                                        onTap: () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) => const AlarmsPage(),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  if (UserPreferences.value(
+                                    settings,
+                                    'showTimers',
+                                  ))
+                                    (
+                                      key:
+                                          'timer cronômetro contagem regressiva',
+                                      card: _AppCard(
+                                        title: 'Timer',
+                                        description:
+                                            'Timers salvos que tocam o alarme no zero.',
+                                        icon: Icons.hourglass_bottom_rounded,
+                                        onTap: () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) => const TimersPage(),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  if (UserPreferences.value(
+                                    settings,
+                                    'showFocus',
+                                  ))
+                                    (
+                                      key: 'foco pomodoro timer estudo',
+                                      card: _AppCard(
+                                        title: 'Foco',
+                                        description:
+                                            'Timer Pomodoro com pausas e sessões do dia.',
+                                        icon: Icons.timer_rounded,
+                                        onTap: () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) => const FocusPage(),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  if (UserPreferences.value(
+                                    settings,
+                                    'showExpenses',
+                                  ))
+                                    (
+                                      key: 'gastos dinheiro despesas finanças',
+                                      card: _AppCard(
+                                        title: 'Gastos',
+                                        description:
+                                            'Anote despesas e veja o total do mês.',
+                                        icon: Icons
+                                            .account_balance_wallet_rounded,
+                                        onTap: () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                const ExpensesPage(),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  // Só existe para a conta mestre (regra
+                                  // repetida no Firestore).
+                                  if (RpgAccess.isMaster(user) &&
+                                      UserPreferences.value(
+                                        settings,
+                                        'showRpg',
+                                      ))
+                                    (
+                                      key: 'grimório rpg campanhas npcs',
+                                      card: _AppCard(
+                                        title: 'Grimório',
+                                        description:
+                                            'Campanhas, NPCs, locais e vozes.',
+                                        icon: Icons.auto_stories_rounded,
+                                        onTap: () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) => const RpgHomePage(),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                   (
-                                    key: 'contadores contador',
+                                    key: 'configurações ajustes preferências',
                                     card: _AppCard(
-                                      title: 'Contadores',
+                                      title: 'Configurações',
                                       description:
-                                          'Crie e acompanhe tudo que importa para você.',
-                                      icon: Icons.add_chart_rounded,
+                                          'Personalize os apps e suas preferências.',
+                                      icon: Icons.tune_rounded,
                                       onTap: () => Navigator.push(
                                         context,
                                         MaterialPageRoute(
-                                          builder: (_) => const CounterPage(),
+                                          builder: (_) => const SettingsPage(),
                                         ),
                                       ),
                                     ),
                                   ),
-                                if (UserPreferences.value(
-                                  settings,
-                                  'showTasks',
-                                ))
-                                  (
-                                    key: 'lista de tarefas tarefas ordenar',
-                                    card: _AppCard(
-                                      title: 'Lista de tarefas',
-                                      description:
-                                          'Organize e reordene tarefas com números automáticos.',
-                                      icon: Icons.format_list_numbered_rounded,
-                                      onTap: () => Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => const TasksPage(),
+                                ].where((item) => item.key.contains(_query)).toList();
+                                if (cards.isEmpty) {
+                                  return const Padding(
+                                    padding: EdgeInsets.symmetric(vertical: 48),
+                                    child: Center(
+                                      child: Text(
+                                        'Nenhum app encontrado.',
+                                        style: TextStyle(
+                                          color: AppColors.muted,
                                         ),
                                       ),
                                     ),
-                                  ),
-                                if (UserPreferences.value(
-                                  settings,
-                                  'showJournal',
-                                ))
-                                  (
-                                    key: 'meu diário journal notas',
-                                    card: _AppCard(
-                                      title: 'Meu diário',
-                                      description:
-                                          'Registre seus dias, pensamentos e moods.',
-                                      icon: Icons.auto_stories_rounded,
-                                      onTap: () => Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => const JournalPage(),
+                                  );
+                                }
+                                return GridView.count(
+                                  crossAxisCount: 2,
+                                  shrinkWrap: true,
+                                  physics: const NeverScrollableScrollPhysics(),
+                                  mainAxisSpacing: 18,
+                                  crossAxisSpacing: 18,
+                                  childAspectRatio: wide ? 1.15 : .82,
+                                  children: cards.indexed
+                                      .map(
+                                        (item) => TweenAnimationBuilder<double>(
+                                          duration: Duration(
+                                            milliseconds: 360 + item.$1 * 120,
+                                          ),
+                                          curve: Curves.easeOutBack,
+                                          tween: Tween(begin: 0, end: 1),
+                                          builder: (context, value, child) =>
+                                              Opacity(
+                                                opacity: value.clamp(0, 1),
+                                                child: Transform.scale(
+                                                  scale: .88 + (.12 * value),
+                                                  child: child,
+                                                ),
+                                              ),
+                                          child:
+                                              MediaQuery.withClampedTextScaling(
+                                                minScaleFactor: 1,
+                                                maxScaleFactor: 1.2,
+                                                child: item.$2.card.atPosition(
+                                                  item.$1,
+                                                ),
+                                              ),
                                         ),
-                                      ),
-                                    ),
-                                  ),
-                                if (UserPreferences.value(
-                                  settings,
-                                  'showSudoku',
-                                ))
-                                  (
-                                    key: 'sudoku números jogo quebra cabeça',
-                                    card: _AppCard(
-                                      title: 'Sudoku',
-                                      description:
-                                          'Gere desafios novos em três níveis de dificuldade.',
-                                      icon: Icons.grid_on_rounded,
-                                      onTap: () => Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => const SudokuPage(),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                if (UserPreferences.value(
-                                  settings,
-                                  'showAlarms',
-                                ))
-                                  (
-                                    key: 'alarmes despertador música',
-                                    card: _AppCard(
-                                      title: 'Alarmes',
-                                      description:
-                                          'Agende alarmes com sua música personalizada.',
-                                      icon: Icons.alarm_rounded,
-                                      onTap: () => Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => const AlarmsPage(),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                if (UserPreferences.value(
-                                  settings,
-                                  'showHabits',
-                                ))
-                                  (
-                                    key: 'hábitos rotina sequência streak',
-                                    card: _AppCard(
-                                      title: 'Hábitos',
-                                      description:
-                                          'Marque seus hábitos do dia e mantenha a sequência.',
-                                      icon: Icons.local_fire_department_rounded,
-                                      onTap: () => Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => const HabitsPage(),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                if (UserPreferences.value(
-                                  settings,
-                                  'showFocus',
-                                ))
-                                  (
-                                    key: 'foco pomodoro timer estudo',
-                                    card: _AppCard(
-                                      title: 'Foco',
-                                      description:
-                                          'Timer Pomodoro com pausas e sessões do dia.',
-                                      icon: Icons.timer_rounded,
-                                      onTap: () => Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => const FocusPage(),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                if (UserPreferences.value(
-                                  settings,
-                                  'showExpenses',
-                                ))
-                                  (
-                                    key: 'gastos dinheiro despesas finanças',
-                                    card: _AppCard(
-                                      title: 'Gastos',
-                                      description:
-                                          'Anote despesas e veja o total do mês.',
-                                      icon:
-                                          Icons.account_balance_wallet_rounded,
-                                      onTap: () => Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => const ExpensesPage(),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                // Só existe para a conta mestre (regra
-                                // repetida no Firestore).
-                                if (RpgAccess.isMaster(user) &&
-                                    UserPreferences.value(settings, 'showRpg'))
-                                  (
-                                    key: 'grimório rpg campanhas npcs',
-                                    card: _AppCard(
-                                      title: 'Grimório',
-                                      description:
-                                          'Campanhas, NPCs, locais e vozes.',
-                                      icon: Icons.auto_stories_rounded,
-                                      onTap: () => Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => const RpgHomePage(),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                (
-                                  key: 'configurações ajustes preferências',
-                                  card: _AppCard(
-                                    title: 'Configurações',
-                                    description:
-                                        'Personalize os apps e suas preferências.',
-                                    icon: Icons.tune_rounded,
-                                    onTap: () => Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) => const SettingsPage(),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ].where((item) => item.key.contains(_query)).toList();
-                              if (cards.isEmpty) {
-                                return const Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 48),
-                                  child: Center(
-                                    child: Text(
-                                      'Nenhum app encontrado.',
-                                      style: TextStyle(color: AppColors.muted),
-                                    ),
-                                  ),
+                                      )
+                                      .toList(),
                                 );
-                              }
-                              return GridView.count(
-                                crossAxisCount: 2,
-                                shrinkWrap: true,
-                                physics: const NeverScrollableScrollPhysics(),
-                                mainAxisSpacing: 18,
-                                crossAxisSpacing: 18,
-                                childAspectRatio: wide ? 1.15 : .82,
-                                children: cards.indexed
-                                    .map(
-                                      (item) => TweenAnimationBuilder<double>(
-                                        duration: Duration(
-                                          milliseconds: 360 + item.$1 * 120,
-                                        ),
-                                        curve: Curves.easeOutBack,
-                                        tween: Tween(begin: 0, end: 1),
-                                        builder: (context, value, child) =>
-                                            Opacity(
-                                              opacity: value.clamp(0, 1),
-                                              child: Transform.scale(
-                                                scale: .88 + (.12 * value),
-                                                child: child,
-                                              ),
-                                            ),
-                                        child:
-                                            MediaQuery.withClampedTextScaling(
-                                              minScaleFactor: 1,
-                                              maxScaleFactor: 1.2,
-                                              child: item.$2.card.atPosition(
-                                                item.$1,
-                                              ),
-                                            ),
-                                      ),
-                                    )
-                                    .toList(),
-                              );
-                            },
+                              },
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -14,7 +14,7 @@ vermelho com contador e um número trava quando todos estão no lugar certo.
 As tarefas podem ter **lembrete** (uma vez ou em dias da semana), que toca com
 o som de notificação padrão do aparelho.
 
-Apps extras: **Hábitos** (marque o dia e acompanhe a sequência), **Foco**
+Apps extras: **Timer** (timers salvos que tocam o alarme no zero), **Foco**
 (timer Pomodoro com notificação no fim) e **Gastos** (despesas por categoria e
 total do mês). Todos podem ser escondidos em Configurações.
 
@@ -24,7 +24,8 @@ dentro do app). Sem escolha, a conta mestre usa
 `assets/android_res/raw/safereen_alarm_v2.mp3` e as demais contas usam
 `assets/android_res/raw/alarm_default.mp3` (faixa NCS; se o arquivo não existir
 no build, cai no som de alarme do Android). Toque num alarme para editá-lo,
-inclusive os que já passaram, para reutilizar sem criar outro. Ele é agendado com `AlarmManager.setAlarmClock()` e toca num
+inclusive os que já passaram, para reutilizar sem criar outro. Ao desligar um
+alarme que repete, dá para pular só a próxima vez ou desligar todas. Ele é agendado com `AlarmManager.setAlarmClock()` e toca num
 serviço em primeiro plano pelo **stream de alarme** (`USAGE_ALARM`): só o volume
 de alarme controla o som, e ele toca no modo silencioso/vibrar, com o volume de
 mídia zerado e no Não Perturbe em "somente alarmes". Para quando você dispensa
@@ -38,6 +39,16 @@ mídia zerado e no Não Perturbe em "somente alarmes". Para quando você dispens
 3. O alarme deve tocar, vibrar e abrir a tela cheia sobre a tela de bloqueio.
 4. No Android 14+, se a tela cheia não abrir, toque em **Permitir tela cheia**
    na tela de Alarmes.
+
+## Baixar
+
+Cada versão em **Releases** traz:
+
+- `safereen-zone-vX.Y.Z.apk`: Android (instala e se atualiza sozinho).
+- `safereen-zone-vX.Y.Z-windows.zip`: PC com Windows. Extraia a pasta e abra
+  `safereen_zone.exe`. Se o Windows reclamar de DLL, instale o
+  "Microsoft Visual C++ Redistributable" (x64). No PC não há atualização
+  automática: baixe o zip novo quando sair versão.
 
 ## Gerar APK no Windows
 

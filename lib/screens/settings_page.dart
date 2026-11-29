@@ -64,11 +64,11 @@ class SettingsPage extends StatelessWidget {
                       UserPreferences.set('showAlarms', value),
                 ),
                 _SettingSwitch(
-                  icon: Icons.local_fire_department_rounded,
-                  title: 'Hábitos',
-                  value: UserPreferences.value(data, 'showHabits'),
+                  icon: Icons.hourglass_bottom_rounded,
+                  title: 'Timer',
+                  value: UserPreferences.value(data, 'showTimers'),
                   onChanged: (value) =>
-                      UserPreferences.set('showHabits', value),
+                      UserPreferences.set('showTimers', value),
                 ),
                 _SettingSwitch(
                   icon: Icons.timer_rounded,
