@@ -202,71 +202,65 @@ class _SudokuPageState extends State<SudokuPage> {
               const SizedBox(height: 12),
               AspectRatio(
                 aspectRatio: 1,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    border: Border.all(color: AppColors.ink, width: 2),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        GridView.builder(
-                          physics: const NeverScrollableScrollPhysics(),
-                          padding: EdgeInsets.zero,
-                          gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 9,
-                              ),
-                          itemCount: 81,
-                          itemBuilder: (context, index) {
-                            final row = index ~/ 9;
-                            final column = index % 9;
-                            final value = game.board[row][column];
-                            final fixed = game.isFixed(row, column);
-                            final wrong = game.isWrong(row, column);
-                            return GestureDetector(
-                              onTap: completed
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      GridView.builder(
+                        physics: const NeverScrollableScrollPhysics(),
+                        padding: EdgeInsets.zero,
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 9,
+                            ),
+                        itemCount: 81,
+                        itemBuilder: (context, index) {
+                          final row = index ~/ 9;
+                          final column = index % 9;
+                          final value = game.board[row][column];
+                          final fixed = game.isFixed(row, column);
+                          final wrong = game.isWrong(row, column);
+                          return GestureDetector(
+                            onTap: completed
+                                ? null
+                                : () => setState(() => _selectedCell = index),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 160),
+                              color: _cellColor(index),
+                              alignment: Alignment.center,
+                              child: value == 0
                                   ? null
-                                  : () => setState(() => _selectedCell = index),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 160),
-                                color: _cellColor(index),
-                                alignment: Alignment.center,
-                                child: value == 0
-                                    ? null
-                                    : FittedBox(
-                                        child: Text(
-                                          '$value',
-                                          style: TextStyle(
-                                            fontSize: 22,
-                                            fontWeight: fixed
-                                                ? FontWeight.w800
-                                                : FontWeight.w600,
-                                            color: wrong
-                                                ? Colors.red.shade700
-                                                : fixed
-                                                ? AppColors.ink
-                                                : AppColors.purple,
-                                          ),
+                                  : FittedBox(
+                                      child: Text(
+                                        '$value',
+                                        style: TextStyle(
+                                          fontSize: 22,
+                                          fontWeight: fixed
+                                              ? FontWeight.w800
+                                              : FontWeight.w600,
+                                          color: wrong
+                                              ? Colors.red.shade700
+                                              : fixed
+                                              ? AppColors.ink
+                                              : AppColors.purple,
                                         ),
                                       ),
-                              ),
-                            );
-                          },
-                        ),
-                        IgnorePointer(
-                          child: CustomPaint(
-                            painter: SudokuGridPainter(
-                              devicePixelRatio: MediaQuery.devicePixelRatioOf(
-                                context,
-                              ),
+                                    ),
+                            ),
+                          );
+                        },
+                      ),
+                      IgnorePointer(
+                        child: CustomPaint(
+                          painter: SudokuGridPainter(
+                            devicePixelRatio: MediaQuery.devicePixelRatioOf(
+                              context,
                             ),
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -290,7 +284,7 @@ class _SudokuPageState extends State<SudokuPage> {
                     _NumberKey(
                       value: value,
                       remaining: 9 - game.correctCount(value),
-                      enabled: _selectedCell != null && !completed,
+                      enabled: !completed,
                       onTap: () => _enterValue(value),
                     ),
                   SizedBox(
@@ -438,19 +432,30 @@ class SudokuGridPainter extends CustomPainter {
       ..style = PaintingStyle.stroke;
     final thickPaint = Paint()
       ..color = AppColors.ink
-      ..strokeWidth = 2
+      ..strokeWidth = 2.4
       ..style = PaintingStyle.stroke;
 
-    double pixelAligned(double coordinate) =>
+    double aligned(double coordinate) =>
         (coordinate * devicePixelRatio).round() / devicePixelRatio;
 
-    for (var index = 1; index < 9; index++) {
-      final paint = index % 3 == 0 ? thickPaint : thinPaint;
-      final x = pixelAligned(size.width * index / 9);
-      final y = pixelAligned(size.height * index / 9);
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+    for (final thick in [false, true]) {
+      for (var index = 1; index < 9; index++) {
+        if ((index % 3 == 0) != thick) continue;
+        final paint = thick ? thickPaint : thinPaint;
+        final x = aligned(size.width * index / 9);
+        final y = aligned(size.height * index / 9);
+        canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+        canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+      }
     }
+    // Moldura externa por cima das casas (antes ficava escondida por elas).
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        (Offset.zero & size).deflate(1.5),
+        const Radius.circular(5),
+      ),
+      thickPaint..strokeWidth = 3,
+    );
   }
 
   @override
