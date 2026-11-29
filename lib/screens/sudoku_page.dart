@@ -1,9 +1,52 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../games/sudoku_generator.dart';
 import '../theme/app_colors.dart';
+
+/// Estado de uma partida. Fica guardado por dificuldade enquanto o app estiver
+/// aberto, então alternar entre os níveis não reinicia o jogo.
+class _SudokuGame {
+  _SudokuGame(this.puzzle)
+    : board = puzzle.puzzle.map((row) => [...row]).toList();
+
+  final SudokuPuzzle puzzle;
+  final List<List<int>> board;
+  int mistakes = 0;
+  bool revealed = false;
+
+  bool isFixed(int row, int column) => puzzle.puzzle[row][column] != 0;
+
+  bool isWrong(int row, int column) {
+    final value = board[row][column];
+    return value != 0 && value != puzzle.solution[row][column];
+  }
+
+  bool get completed {
+    for (var row = 0; row < 9; row++) {
+      for (var column = 0; column < 9; column++) {
+        if (board[row][column] != puzzle.solution[row][column]) return false;
+      }
+    }
+    return true;
+  }
+
+  /// Quantas vezes o número já está no lugar certo.
+  int correctCount(int value) {
+    var count = 0;
+    for (var row = 0; row < 9; row++) {
+      for (var column = 0; column < 9; column++) {
+        if (board[row][column] == value &&
+            puzzle.solution[row][column] == value) {
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+}
 
 class SudokuPage extends StatefulWidget {
   const SudokuPage({super.key});
@@ -13,127 +56,159 @@ class SudokuPage extends StatefulWidget {
 }
 
 class _SudokuPageState extends State<SudokuPage> {
-  SudokuDifficulty _difficulty = SudokuDifficulty.easy;
-  late SudokuPuzzle _game;
-  late List<List<int>> _board;
+  static final Map<SudokuDifficulty, _SudokuGame> _games = {};
+  static SudokuDifficulty _lastDifficulty = SudokuDifficulty.easy;
+
+  late SudokuDifficulty _difficulty = _lastDifficulty;
   int? _selectedCell;
-  bool _completed = false;
+  int? _flashCell;
 
-  @override
-  void initState() {
-    super.initState();
-    _newGame();
-  }
+  _SudokuGame get _game => _games.putIfAbsent(
+    _difficulty,
+    () => _SudokuGame(SudokuGenerator.generate(_difficulty, random: Random())),
+  );
 
-  void _newGame({SudokuDifficulty? difficulty}) {
-    final nextDifficulty = difficulty ?? _difficulty;
-    final game = SudokuGenerator.generate(nextDifficulty, random: Random());
-    setState(() {
-      _difficulty = nextDifficulty;
-      _game = game;
-      _board = game.puzzle.map((row) => [...row]).toList();
-      _selectedCell = null;
-      _completed = false;
-    });
-  }
+  bool get _locked => _game.completed;
 
-  bool _isFixed(int row, int column) => _game.puzzle[row][column] != 0;
+  void _selectDifficulty(SudokuDifficulty difficulty) => setState(() {
+    _difficulty = difficulty;
+    _lastDifficulty = difficulty;
+    _selectedCell = null;
+  });
 
-  bool _hasConflict(int row, int column) {
-    final value = _board[row][column];
-    if (value == 0) return false;
-    for (var index = 0; index < 9; index++) {
-      if (index != column && _board[row][index] == value) return true;
-      if (index != row && _board[index][column] == value) return true;
-    }
-    final boxRow = row ~/ 3 * 3;
-    final boxColumn = column ~/ 3 * 3;
-    for (var boxR = boxRow; boxR < boxRow + 3; boxR++) {
-      for (var boxC = boxColumn; boxC < boxColumn + 3; boxC++) {
-        if ((boxR != row || boxC != column) && _board[boxR][boxC] == value) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
+  void _newGame() => setState(() {
+    _games[_difficulty] = _SudokuGame(
+      SudokuGenerator.generate(_difficulty, random: Random()),
+    );
+    _selectedCell = null;
+  });
 
   void _enterValue(int value) {
     final selected = _selectedCell;
-    if (selected == null || _completed) return;
+    if (selected == null || _locked) return;
     final row = selected ~/ 9;
     final column = selected % 9;
-    if (_isFixed(row, column)) return;
-
+    if (_game.isFixed(row, column)) return;
     setState(() {
-      _board[row][column] = value;
-      _completed = List.generate(
-        9,
-        (row) => List.generate(
-          9,
-          (column) => _board[row][column] == _game.solution[row][column],
-        ),
-      ).every((row) => row.every((cell) => cell));
+      _game.board[row][column] = value;
+      if (value != 0 && value != _game.puzzle.solution[row][column]) {
+        _game.mistakes++;
+        _flashCell = selected;
+        HapticFeedback.mediumImpact();
+      }
     });
+    if (_flashCell != null) {
+      Future.delayed(const Duration(milliseconds: 450), () {
+        if (mounted) setState(() => _flashCell = null);
+      });
+    }
   }
 
-  void _showSolution() {
-    setState(() {
-      _board = _game.solution.map((row) => [...row]).toList();
-      _completed = true;
-      _selectedCell = null;
-    });
+  void _showSolution() => setState(() {
+    for (var row = 0; row < 9; row++) {
+      _game.board[row].setAll(0, _game.puzzle.solution[row]);
+    }
+    _game.revealed = true;
+    _selectedCell = null;
+  });
+
+  Color _cellColor(int index) {
+    final row = index ~/ 9;
+    final column = index % 9;
+    final value = _game.board[row][column];
+    final selected = _selectedCell;
+    if (index == _flashCell) return Colors.redAccent.withValues(alpha: .45);
+    if (index == selected) return AppColors.orange.withValues(alpha: .45);
+    if (_game.isWrong(row, column)) return Colors.red.withValues(alpha: .14);
+    if (selected != null) {
+      final selectedValue = _game.board[selected ~/ 9][selected % 9];
+      if (value != 0 && value == selectedValue) {
+        return AppColors.orange.withValues(alpha: .22);
+      }
+      final sameUnit =
+          row == selected ~/ 9 ||
+          column == selected % 9 ||
+          (row ~/ 3 == selected ~/ 9 ~/ 3 && column ~/ 3 == selected % 9 ~/ 3);
+      if (sameUnit) return AppColors.purple.withValues(alpha: .1);
+    }
+    return _game.isFixed(row, column)
+        ? AppColors.sand.withValues(alpha: .35)
+        : Colors.white;
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Sudoku'),
-      backgroundColor: Colors.transparent,
-    ),
-    body: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-          children: [
-            const Text(
-              'Escolha o nível e complete o tabuleiro.',
-              style: TextStyle(color: AppColors.muted, fontSize: 16),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 18),
-            SegmentedButton<SudokuDifficulty>(
-              segments: [
-                for (final difficulty in SudokuDifficulty.values)
-                  ButtonSegment(
-                    value: difficulty,
-                    label: Text(difficulty.label),
+  Widget build(BuildContext context) {
+    final game = _game;
+    final completed = game.completed;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Sudoku'),
+        backgroundColor: Colors.transparent,
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+            children: [
+              SegmentedButton<SudokuDifficulty>(
+                segments: [
+                  for (final difficulty in SudokuDifficulty.values)
+                    ButtonSegment(
+                      value: difficulty,
+                      label: Text(difficulty.label),
+                    ),
+                ],
+                selected: {_difficulty},
+                onSelectionChanged: (selection) =>
+                    _selectDifficulty(selection.first),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${game.puzzle.puzzle.expand((row) => row).where((value) => value != 0).length} números iniciais · uma solução',
+                      style: const TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 13,
+                      ),
+                    ),
                   ),
-              ],
-              selected: {_difficulty},
-              onSelectionChanged: (selection) =>
-                  _newGame(difficulty: selection.first),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '${_game.puzzle.expand((row) => row).where((value) => value != 0).length} números iniciais · uma solução',
-              style: const TextStyle(color: AppColors.muted, fontSize: 13),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 18),
-            AspectRatio(
-              aspectRatio: 1,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: AppColors.softCream,
-                  border: Border.all(color: AppColors.ink, width: 2),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(2),
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 250),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: game.mistakes == 0
+                          ? AppColors.green.withValues(alpha: .15)
+                          : Colors.redAccent.withValues(alpha: .15),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Text(
+                      game.mistakes == 1 ? '1 erro' : '${game.mistakes} erros',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: game.mistakes == 0
+                            ? AppColors.green
+                            : Colors.redAccent,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              AspectRatio(
+                aspectRatio: 1,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border.all(color: AppColors.ink, width: 2),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(2),
+                    borderRadius: BorderRadius.circular(4),
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
@@ -148,36 +223,16 @@ class _SudokuPageState extends State<SudokuPage> {
                           itemBuilder: (context, index) {
                             final row = index ~/ 9;
                             final column = index % 9;
-                            final value = _board[row][column];
-                            final selected = index == _selectedCell;
-                            final sameValue =
-                                value != 0 &&
-                                _selectedCell != null &&
-                                _board[_selectedCell! ~/ 9][_selectedCell! %
-                                        9] ==
-                                    value;
-                            final inSelectedUnit =
-                                _selectedCell != null &&
-                                (row == _selectedCell! ~/ 9 ||
-                                    column == _selectedCell! % 9 ||
-                                    (row ~/ 3 == _selectedCell! ~/ 9 ~/ 3 &&
-                                        column ~/ 3 ==
-                                            _selectedCell! % 9 ~/ 3));
-                            final background = selected
-                                ? AppColors.yellow.withValues(alpha: .55)
-                                : sameValue
-                                ? AppColors.green.withValues(alpha: .3)
-                                : inSelectedUnit
-                                ? AppColors.purple.withValues(alpha: .08)
-                                : _isFixed(row, column)
-                                ? AppColors.sand.withValues(alpha: .28)
-                                : AppColors.softCream;
+                            final value = game.board[row][column];
+                            final fixed = game.isFixed(row, column);
+                            final wrong = game.isWrong(row, column);
                             return GestureDetector(
-                              onTap: _completed
+                              onTap: completed
                                   ? null
                                   : () => setState(() => _selectedCell = index),
-                              child: Container(
-                                color: background,
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 160),
+                                color: _cellColor(index),
                                 alignment: Alignment.center,
                                 child: value == 0
                                     ? null
@@ -186,12 +241,12 @@ class _SudokuPageState extends State<SudokuPage> {
                                           '$value',
                                           style: TextStyle(
                                             fontSize: 22,
-                                            fontWeight: _isFixed(row, column)
-                                                ? FontWeight.w700
-                                                : FontWeight.w500,
-                                            color: _hasConflict(row, column)
-                                                ? Colors.redAccent
-                                                : _isFixed(row, column)
+                                            fontWeight: fixed
+                                                ? FontWeight.w800
+                                                : FontWeight.w600,
+                                            color: wrong
+                                                ? Colors.red.shade700
+                                                : fixed
                                                 ? AppColors.ink
                                                 : AppColors.purple,
                                           ),
@@ -215,74 +270,158 @@ class _SudokuPageState extends State<SudokuPage> {
                   ),
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 6,
-              runSpacing: 8,
-              children: [
-                for (var value = 1; value <= 9; value++)
+              const SizedBox(height: 8),
+              const Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 14,
+                children: [
+                  _Legend(color: AppColors.ink, label: 'dado'),
+                  _Legend(color: AppColors.purple, label: 'seu'),
+                  _Legend(color: Colors.red, label: 'errado'),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 6,
+                runSpacing: 8,
+                children: [
+                  for (var value = 1; value <= 9; value++)
+                    _NumberKey(
+                      value: value,
+                      remaining: 9 - game.correctCount(value),
+                      enabled: _selectedCell != null && !completed,
+                      onTap: () => _enterValue(value),
+                    ),
                   SizedBox(
                     width: 42,
-                    height: 44,
-                    child: FilledButton(
-                      onPressed: _selectedCell == null || _completed
+                    height: 52,
+                    child: IconButton.filledTonal(
+                      tooltip: 'Apagar casa selecionada',
+                      onPressed: _selectedCell == null || completed
                           ? null
-                          : () => _enterValue(value),
-                      style: FilledButton.styleFrom(
-                        padding: EdgeInsets.zero,
-                        backgroundColor: AppColors.purple,
-                      ),
-                      child: Text('$value'),
+                          : () => _enterValue(0),
+                      icon: const Icon(Icons.backspace_outlined),
                     ),
                   ),
-                IconButton.filledTonal(
-                  tooltip: 'Apagar casa selecionada',
-                  onPressed: _selectedCell == null || _completed
-                      ? null
-                      : () => _enterValue(0),
-                  icon: const Icon(Icons.backspace_outlined),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            if (_completed)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 12),
-                child: Text(
-                  'Parabéns! Sudoku concluído.',
-                  style: TextStyle(
-                    color: AppColors.green,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
+                ],
               ),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _showSolution,
-                    icon: const Icon(Icons.lightbulb_outline_rounded),
-                    label: const Text('Ver solução'),
+              const SizedBox(height: 14),
+              if (completed)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    game.revealed
+                        ? 'Solução revelada.'
+                        : game.mistakes == 0
+                        ? 'Parabéns! Concluído sem erros.'
+                        : 'Parabéns! Sudoku concluído.',
+                    style: const TextStyle(
+                      color: AppColors.green,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    textAlign: TextAlign.center,
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () => _newGame(),
-                    icon: const Icon(Icons.refresh_rounded),
-                    label: const Text('Novo jogo'),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: completed ? null : _showSolution,
+                      icon: const Icon(Icons.lightbulb_outline_rounded),
+                      label: const Text('Ver solução'),
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ],
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: _newGame,
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: const Text('Novo jogo'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
-    ),
+    );
+  }
+}
+
+/// Tecla de número: mostra quantos faltam e trava quando todos estão certos.
+class _NumberKey extends StatelessWidget {
+  const _NumberKey({
+    required this.value,
+    required this.remaining,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final int value;
+  final int remaining;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final done = remaining <= 0;
+    return SizedBox(
+      width: 42,
+      height: 52,
+      child: FilledButton(
+        onPressed: enabled && !done ? onTap : null,
+        style: FilledButton.styleFrom(
+          padding: EdgeInsets.zero,
+          backgroundColor: AppColors.purple,
+          disabledBackgroundColor: done
+              ? AppColors.green.withValues(alpha: .18)
+              : null,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+        child: done
+            ? const Icon(Icons.check_rounded, color: AppColors.green)
+            : Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    '$value',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    '$remaining',
+                    style: const TextStyle(fontSize: 10, height: 1),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+class _Legend extends StatelessWidget {
+  const _Legend({required this.color, required this.label});
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text(
+        '5',
+        style: TextStyle(color: color, fontWeight: FontWeight.w800),
+      ),
+      const SizedBox(width: 4),
+      Text(label, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+    ],
   );
 }
 
