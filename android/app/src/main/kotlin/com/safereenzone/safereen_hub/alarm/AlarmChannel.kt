@@ -14,10 +14,11 @@ import io.flutter.plugin.common.MethodChannel
 class AlarmChannel(
     private val activity: Activity,
     messenger: BinaryMessenger,
-    private val onStopped: () -> Unit,
-) : MethodChannel.MethodCallHandler, AlarmBus.Listener {
+) : MethodChannel.MethodCallHandler {
 
-    private val channel = MethodChannel(messenger, CHANNEL).also { it.setMethodCallHandler(this) }
+    init {
+        MethodChannel(messenger, CHANNEL).setMethodCallHandler(this)
+    }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         try {
@@ -113,19 +114,6 @@ class AlarmChannel(
     private fun canUseFullScreenIntent(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return true
         return activity.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
-    }
-
-    override fun onRinging(id: Int, title: String) {
-        activity.runOnUiThread {
-            channel.invokeMethod("ringing", mapOf("id" to id, "title" to title))
-        }
-    }
-
-    override fun onStopped() {
-        activity.runOnUiThread {
-            channel.invokeMethod("stopped", null)
-            onStopped()
-        }
     }
 
     companion object {

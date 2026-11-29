@@ -158,6 +158,7 @@ abstract final class AlarmService {
           title: data['title'] as String? ?? 'Alarme',
           dateTime: dateTime,
           repeatDays: repeatDays,
+          skipUntil: data['skipUntil'] as DateTime?,
         );
       } catch (_) {
         // Um alarme com dados inválidos não impede os outros.
@@ -170,6 +171,7 @@ abstract final class AlarmService {
     required String title,
     required DateTime dateTime,
     List<int> repeatDays = const [],
+    DateTime? skipUntil,
   }) async {
     if (kIsWeb) {
       throw UnsupportedError('Alarmes locais não estão disponíveis na web.');
@@ -184,8 +186,12 @@ abstract final class AlarmService {
     }
     if (repeatDays.isNotEmpty) {
       try {
+        // "Pular a próxima": ignora ocorrências até skipUntil (inclusive).
+        final from = skipUntil != null && skipUntil.isAfter(DateTime.now())
+            ? skipUntil
+            : null;
         for (final day in repeatDays) {
-          final next = nextOccurrence(dateTime, day);
+          final next = nextOccurrence(dateTime, day, from);
           await _scheduleOne(
             id: id + day,
             title: title,
@@ -201,6 +207,12 @@ abstract final class AlarmService {
     }
     await _scheduleOne(id: id, title: title, dateTime: dateTime);
   }
+
+  /// Próxima vez que um alarme repetitivo tocaria.
+  static DateTime nextRepeat(DateTime time, List<int> days, [DateTime? from]) =>
+      days
+          .map((day) => nextOccurrence(time, day, from))
+          .reduce((a, b) => a.isBefore(b) ? a : b);
 
   static DateTime nextOccurrence(DateTime time, int weekday, [DateTime? from]) {
     final now = from ?? DateTime.now();

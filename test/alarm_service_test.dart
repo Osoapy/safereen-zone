@@ -15,4 +15,16 @@ void main() {
       DateTime(2026, 11, 4, 7, 30),
     );
   });
+
+  test('nextRepeat picks the earliest day and can skip one occurrence', () {
+    final monday = DateTime(2026, 11, 2, 6);
+    final time = DateTime(2026, 11, 2, 7, 30);
+    final next = AlarmService.nextRepeat(time, [1, 3], monday);
+    expect(next, DateTime(2026, 11, 2, 7, 30));
+    // Pulando a de segunda, a próxima é quarta.
+    expect(
+      AlarmService.nextRepeat(time, [1, 3], next),
+      DateTime(2026, 11, 4, 7, 30),
+    );
+  });
 }

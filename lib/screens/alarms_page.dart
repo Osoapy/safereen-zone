@@ -321,6 +321,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
                                 'notificationId': notificationId,
                                 'repeatDays': days,
                                 'enabled': true,
+                                'skipUntil': FieldValue.delete(),
                                 'updatedAt': FieldValue.serverTimestamp(),
                                 if (existing == null)
                                   'createdAt': FieldValue.serverTimestamp(),
@@ -367,6 +368,62 @@ class _AlarmsPageState extends State<AlarmsPage> {
     title.dispose();
   }
 
+  static DateTime? _skipUntil(Map<String, dynamic> data) {
+    final value = (data['skipUntil'] as Timestamp?)?.toDate();
+    return value != null && value.isAfter(DateTime.now()) ? value : null;
+  }
+
+  /// Ao desligar um alarme que repete: só a próxima vez ou todas.
+  Future<String?> _askRepeatingOff(
+    DateTime next,
+    bool skipping,
+  ) => showModalBottomSheet<String>(
+    context: context,
+    backgroundColor: AppColors.softCream,
+    builder: (context) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(22, 18, 22, 6),
+            child: Text(
+              'Este alarme se repete',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
+          ),
+          if (skipping)
+            ListTile(
+              leading: const Icon(Icons.undo_rounded),
+              title: const Text('Voltar a tocar na próxima'),
+              subtitle: Text(
+                '${_weekdays[next.weekday - 1]} ${_formatDateTime(next)}',
+              ),
+              onTap: () => Navigator.pop(context, 'unskip'),
+            )
+          else
+            ListTile(
+              leading: const Icon(Icons.skip_next_rounded),
+              title: const Text('Desativar só a próxima vez'),
+              subtitle: Text(
+                'Pula ${_weekdays[next.weekday - 1]} ${_formatDateTime(next)}',
+              ),
+              onTap: () => Navigator.pop(context, 'skip'),
+            ),
+          ListTile(
+            leading: const Icon(
+              Icons.alarm_off_rounded,
+              color: Colors.redAccent,
+            ),
+            title: const Text('Desativar todas'),
+            subtitle: const Text('Fica desligado até você ligar de novo.'),
+            onTap: () => Navigator.pop(context, 'all'),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    ),
+  );
+
   Future<void> _setEnabled(
     QueryDocumentSnapshot<Map<String, dynamic>> alarm,
     bool enabled,
@@ -376,35 +433,70 @@ class _AlarmsPageState extends State<AlarmsPage> {
     final scheduledAt = (data['scheduledAt'] as Timestamp?)?.toDate();
     final repeatDays = (data['repeatDays'] as List<dynamic>? ?? const [])
         .cast<int>();
+    final title = data['title'] as String? ?? 'Alarme';
     if (notificationId == null || scheduledAt == null) {
       _showMessage('Este alarme não contém os dados necessários.');
       return;
     }
 
+    var mode = enabled ? 'on' : 'all';
+    final skipping = _skipUntil(data);
+    if (!enabled && repeatDays.isNotEmpty) {
+      final next = skipping ?? AlarmService.nextRepeat(scheduledAt, repeatDays);
+      final choice = await _askRepeatingOff(next, skipping != null);
+      if (choice == null) return;
+      mode = choice;
+    }
+
     setState(() => _saving = true);
     try {
-      if (enabled) {
-        if (repeatDays.isEmpty && !scheduledAt.isAfter(DateTime.now())) {
-          _showMessage('Esse horário já passou. Crie um novo alarme.');
-          return;
-        }
-        final permitted = await AlarmService.requestPermissions();
-        if (!permitted) {
-          _showMessage(
-            'Permita notificações e alarmes exatos nas configurações do Android.',
+      switch (mode) {
+        case 'on' || 'unskip':
+          if (repeatDays.isEmpty && !scheduledAt.isAfter(DateTime.now())) {
+            _showMessage(
+              'Esse horário já passou. Toque no alarme para reagendar.',
+            );
+            return;
+          }
+          if (!await AlarmService.requestPermissions()) {
+            _showMessage(
+              'Permita notificações e alarmes exatos nas configurações do Android.',
+            );
+            return;
+          }
+          await AlarmService.cancel(notificationId, repeatDays: repeatDays);
+          await AlarmService.schedule(
+            id: notificationId,
+            title: title,
+            dateTime: scheduledAt,
+            repeatDays: repeatDays,
           );
-          return;
-        }
-        await AlarmService.schedule(
-          id: notificationId,
-          title: data['title'] as String? ?? 'Alarme',
-          dateTime: scheduledAt,
-          repeatDays: repeatDays,
-        );
-      } else {
-        await AlarmService.cancel(notificationId, repeatDays: repeatDays);
+          await alarm.reference.update({
+            'enabled': true,
+            'skipUntil': FieldValue.delete(),
+          });
+        case 'skip':
+          final next = AlarmService.nextRepeat(scheduledAt, repeatDays);
+          await AlarmService.cancel(notificationId, repeatDays: repeatDays);
+          await AlarmService.schedule(
+            id: notificationId,
+            title: title,
+            dateTime: scheduledAt,
+            repeatDays: repeatDays,
+            skipUntil: next,
+          );
+          await alarm.reference.update({
+            'enabled': true,
+            'skipUntil': Timestamp.fromDate(next),
+          });
+          _showMessage('Pulando só a próxima vez.');
+        default:
+          await AlarmService.cancel(notificationId, repeatDays: repeatDays);
+          await alarm.reference.update({
+            'enabled': false,
+            'skipUntil': FieldValue.delete(),
+          });
       }
-      await alarm.reference.update({'enabled': enabled});
     } catch (error) {
       _showMessage('Não foi possível atualizar o alarme: $error');
     } finally {
@@ -459,7 +551,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
             textAlign: TextAlign.center,
           ),
         ),
-        if (!kIsWeb)
+        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
           Padding(
             padding: const EdgeInsets.fromLTRB(22, 0, 22, 12),
             child: Material(
@@ -557,11 +649,20 @@ class _AlarmsPageState extends State<AlarmsPage> {
                           repeatDays.isEmpty &&
                           scheduledAt != null &&
                           !scheduledAt.isAfter(DateTime.now());
-                      return Container(
+                      final active = enabled && !isPast;
+                      final skipUntil = _skipUntil(data);
+                      return AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
                         decoration: BoxDecoration(
-                          color: AppColors.softCream,
+                          color: active
+                              ? AppColors.softCream
+                              : const Color(0xFFE9E5DF),
                           borderRadius: BorderRadius.circular(22),
-                          border: Border.all(color: AppColors.sand),
+                          border: Border.all(
+                            color: active
+                                ? AppColors.sand
+                                : const Color(0xFFD6D1C9),
+                          ),
                         ),
                         child: ListTile(
                           shape: RoundedRectangleBorder(
@@ -569,22 +670,36 @@ class _AlarmsPageState extends State<AlarmsPage> {
                           ),
                           onTap: _saving ? null : () => _openEditor(alarm),
                           leading: CircleAvatar(
-                            backgroundColor: AppColors.orange.withValues(
-                              alpha: .14,
+                            backgroundColor: active
+                                ? AppColors.orange.withValues(alpha: .14)
+                                : AppColors.muted.withValues(alpha: .14),
+                            foregroundColor: active
+                                ? AppColors.orange
+                                : AppColors.muted,
+                            child: Icon(
+                              active
+                                  ? Icons.alarm_rounded
+                                  : Icons.alarm_off_rounded,
                             ),
-                            foregroundColor: AppColors.orange,
-                            child: const Icon(Icons.alarm_rounded),
                           ),
                           title: Text(
                             data['title'] as String? ?? 'Alarme',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: active ? AppColors.ink : AppColors.muted,
+                            ),
                           ),
                           subtitle: Text(
                             scheduledAt == null
                                 ? 'Data indisponível'
                                 : repeatDays.isEmpty
                                 ? '${_formatDateTime(scheduledAt)}${isPast ? ' · já passou, toque para reutilizar' : ''}'
-                                : '${_formatTime(scheduledAt)} · ${repeatDays.length == 7 ? 'Todos os dias' : repeatDays.map((day) => _weekdays[day - 1]).join(', ')}',
+                                : '${_formatTime(scheduledAt)} · ${repeatDays.length == 7 ? 'Todos os dias' : repeatDays.map((day) => _weekdays[day - 1]).join(', ')}'
+                                      '${!enabled
+                                          ? ' · desligado'
+                                          : skipUntil != null
+                                          ? ' · pulando ${_weekdays[skipUntil.weekday - 1]} ${_formatDateTime(skipUntil)}'
+                                          : ''}',
                           ),
                           trailing: Wrap(
                             crossAxisAlignment: WrapCrossAlignment.center,

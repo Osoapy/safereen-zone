@@ -21,7 +21,6 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
-import com.safereenzone.safereen_hub.MainActivity
 import com.safereenzone.safereen_hub.R
 
 /**
@@ -84,6 +83,14 @@ class AlarmRingingService : Service() {
         if (player == null) startSound()
         if (vibrator == null) startVibration()
         AlarmBus.ringing(id, title)
+        // Com o app aberto o Android mostra só um aviso no topo; abrimos a
+        // tela do alarme direto (permitido porque o app está visível).
+        if (AlarmBus.appVisible) {
+            try {
+                startActivity(AlarmActivity.intent(this, id, title))
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun stopRinging() {
@@ -101,7 +108,7 @@ class AlarmRingingService : Service() {
     }
 
     override fun onDestroy() {
-        if (current != null) stopRinging()
+        if (player != null || vibrator != null) stopRinging()
         super.onDestroy()
     }
 
@@ -189,11 +196,7 @@ class AlarmRingingService : Service() {
         val fullScreen = PendingIntent.getActivity(
             this,
             id,
-            Intent(this, MainActivity::class.java)
-                .setAction(ACTION_SHOW_ALARM)
-                .putExtra(AlarmReceiver.EXTRA_ID, id)
-                .putExtra(AlarmReceiver.EXTRA_TITLE, title)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            AlarmActivity.intent(this, id, title),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
@@ -266,31 +269,56 @@ class AlarmRingingService : Service() {
             manager.deleteNotificationChannel("safereen_alarm_default_channel")
         }
 
+        /**
+         * Para o alarme. Zera [current] na hora para a tela anterior não
+         * reabrir o alarme enquanto o serviço ainda processa o pedido.
+         */
         fun dismiss(context: Context) {
+            current = null
             context.startService(
                 Intent(context, AlarmRingingService::class.java).setAction(ACTION_DISMISS),
             )
         }
 
         fun snooze(context: Context, minutes: Int) {
-            context.startService(
-                Intent(context, AlarmRingingService::class.java)
-                    .setAction(ACTION_SNOOZE)
-                    .putExtra(EXTRA_SNOOZE_MINUTES, minutes),
-            )
+            current?.let { (id, title) ->
+                AlarmScheduler.schedule(
+                    context,
+                    StoredAlarm(
+                        id = snoozeId(id),
+                        title = title,
+                        triggerAt = System.currentTimeMillis() + minutes * 60_000L,
+                        weekly = false,
+                    ),
+                )
+            }
+            dismiss(context)
         }
     }
 }
 
-/** Avisa a Activity (se aberta) que um alarme começou ou parou. */
+/** Avisa as telas abertas que um alarme começou ou parou. */
 object AlarmBus {
-    var listener: Listener? = null
+    private val listeners = mutableSetOf<Listener>()
+
+    /** true enquanto alguma tela do app está visível. */
+    @Volatile
+    var appVisible = false
 
     interface Listener {
         fun onRinging(id: Int, title: String)
         fun onStopped()
     }
 
-    fun ringing(id: Int, title: String) = listener?.onRinging(id, title)
-    fun stopped() = listener?.onStopped()
+    @Synchronized fun add(listener: Listener) {
+        listeners += listener
+    }
+
+    @Synchronized fun remove(listener: Listener) {
+        listeners -= listener
+    }
+
+    @Synchronized fun ringing(id: Int, title: String) = listeners.toList().forEach { it.onRinging(id, title) }
+
+    @Synchronized fun stopped() = listeners.toList().forEach { it.onStopped() }
 }

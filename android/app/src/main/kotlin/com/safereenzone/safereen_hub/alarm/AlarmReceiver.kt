@@ -12,7 +12,6 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import com.safereenzone.safereen_hub.MainActivity
 import com.safereenzone.safereen_hub.R
 
 /** Disparo do AlarmManager: inicia o serviço que toca e reagenda se for semanal. */
@@ -75,7 +74,7 @@ class AlarmReceiver : BroadcastReceiver() {
 /**
  * Plano B: notificação em tela cheia cujo próprio som (canal com USAGE_ALARM,
  * FLAG_INSISTENT) repete até o usuário abrir ou dispensar. Ao abrir, a
- * Activity assume e inicia o serviço normal.
+ * AlarmActivity assume e inicia o serviço normal.
  */
 object AlarmFallback {
     private const val CHANNEL_ID = "safereen_alarm_sound_v4"
@@ -86,12 +85,7 @@ object AlarmFallback {
         val open = PendingIntent.getActivity(
             context,
             id,
-            Intent(context, MainActivity::class.java)
-                .setAction(AlarmRingingService.ACTION_SHOW_ALARM)
-                .putExtra(AlarmReceiver.EXTRA_ID, id)
-                .putExtra(AlarmReceiver.EXTRA_TITLE, title)
-                .putExtra(AlarmReceiver.EXTRA_FALLBACK, true)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            AlarmActivity.intent(context, id, title, fallback = true),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
