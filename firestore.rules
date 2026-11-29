@@ -1,0 +1,21 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Dados pessoais de cada usuário (tarefas, diário, alarmes...).
+    match /users/{userId}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Módulo secreto de RPG: somente a conta mestre, e só na própria pasta.
+    function isRpgMaster() {
+      return request.auth != null
+        && request.auth.token.email != null
+        && request.auth.token.email.lower() == 'oosoapy@gmail.com';
+    }
+
+    match /rpg/{userId}/{document=**} {
+      allow read, write: if isRpgMaster() && request.auth.uid == userId;
+    }
+  }
+}

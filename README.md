@@ -147,22 +147,33 @@ flutter run --dart-define-from-file=firebase.json
 
 O arquivo real `firebase.json` está ignorado pelo Git.
 
-## Regras recomendadas do Firestore
+## Regras do Firestore
 
-```text
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /users/{userId}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
-    }
-  }
-}
-```
+Copie o conteúdo de [`firestore.rules`](firestore.rules) em **Firebase Console >
+Firestore Database > Regras** e publique. Elas mantêm cada usuário restrito aos
+próprios dados e liberam a coleção `rpg/` **somente** para a conta mestre do
+módulo de RPG — mesmo que alguém altere o app, o servidor recusa.
 
 As fotos de perfil são compactadas e armazenadas no documento privado do
 usuário no Firestore. Isso evita exigir o plano Blaze, atualmente obrigatório
 para usar o Firebase Storage.
+
+## Módulo de RPG (Grimório)
+
+Aparece na tela inicial **apenas** quando a conta logada é a conta mestre
+(`RpgAccess.masterEmail` em `lib/rpg/rpg_models.dart`, repetido em
+`firestore.rules`). Para qualquer outra conta não há card, menu nem rota.
+
+- Campanhas com categorias livres (nome + ícone); cada campanha nasce com NPCs,
+  Locais, Cidades, Facções e Itens.
+- Fichas com nome, idade, descrição, retrato (galeria ou câmera) e gravação da
+  voz do personagem (gravar, ouvir, regravar, apagar).
+- Busca por nome dentro da campanha (ignora acentos).
+
+Tudo fica no Firestore em `rpg/{uid}/...` (com cache offline), então trocar de
+celular não perde nada. Como o Firebase Storage exige plano pago, imagens e
+áudios ficam como `Blob` no próprio Firestore: imagem até ~900 KB (o app
+comprime) e voz até 3 minutos (AAC mono 32 kbps).
 
 ## Getting Started
 

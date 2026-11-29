@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../widgets/brand_mark.dart';
 import '../widgets/update_dialog.dart';
+import '../rpg/rpg_home_page.dart';
+import '../rpg/rpg_models.dart';
 import '../services/alarm_service.dart';
 import '../services/user_preferences.dart';
 import 'account_page.dart';
@@ -279,6 +281,23 @@ class _MainShellState extends State<MainShell> {
                                       ),
                                     ),
                                   ),
+                                // Só existe para a conta mestre (regra
+                                // repetida no Firestore).
+                                if (RpgAccess.isMaster(user))
+                                  (
+                                    key: 'rpg grimório campanhas npcs',
+                                    card: _AppCard(
+                                      title: 'Grimório',
+                                      description:
+                                          'Suas campanhas, NPCs, locais e vozes.',
+                                      icon: Icons.auto_stories_rounded,
+                                      color: const Color(0xFF2C1A45),
+                                      onTap: () => Navigator.push(
+                                        context,
+                                        RpgHomePage.route(),
+                                      ),
+                                    ),
+                                  ),
                                 (
                                   key: 'configurações ajustes preferências',
                                   card: _AppCard(
@@ -364,6 +383,7 @@ class _AppCard extends StatelessWidget {
     required this.icon,
     required this.onTap,
     this.position = 0,
+    this.color,
   });
   static const _palette = [
     AppColors.orange,
@@ -376,6 +396,7 @@ class _AppCard extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
   final int position;
+  final Color? color;
 
   _AppCard atPosition(int index) => _AppCard(
     title: title,
@@ -383,11 +404,12 @@ class _AppCard extends StatelessWidget {
     icon: icon,
     onTap: onTap,
     position: index,
+    color: color,
   );
 
   @override
   Widget build(BuildContext context) => Material(
-    color: _palette[position % _palette.length],
+    color: color ?? _palette[position % _palette.length],
     borderRadius: BorderRadius.circular(30),
     clipBehavior: Clip.antiAlias,
     child: InkWell(
