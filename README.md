@@ -20,7 +20,8 @@ foi Difícil, Bom ou Fácil, e isso decide em quantos dias a carta volta
 (sempre "Bom": 1 → 6 → 15 → 38 → 95 dias); errar faz ela voltar na hora e
 amanhã. O deck de Morse já vem pronto e dá para adicionar Capitais do Brasil,
 Capitais do mundo e Tabela periódica. Um aviso diário lembra quando há cartas
-pendentes (horário no sino da tela).
+pendentes, cada vez mais frequente e chamativo se você ignorar (intensidade no
+sino da tela: Desligado, Leve, Normal ou Insistente).
 
 Apps extras: **Timer** (timers salvos que tocam o alarme no zero), **Foco**
 (timer Pomodoro com notificação no fim) e **Gastos** (despesas por categoria e

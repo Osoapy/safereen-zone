@@ -103,21 +103,60 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
     }
   }
 
-  Future<void> _pickReminder() async {
-    final minutes = await FlashcardReminder.minutes();
+  Future<void> _pickIntensity() async {
+    final current = await FlashcardReminder.intensity();
     if (!mounted) return;
-    final time = await showTimePicker(
+    final chosen = await showModalBottomSheet<ReminderIntensity>(
       context: context,
-      helpText: 'Avisar dos flashcards às',
-      initialTime: TimeOfDay(hour: minutes ~/ 60, minute: minutes % 60),
+      backgroundColor: AppColors.softCream,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(22, 18, 22, 4),
+              child: Text(
+                'Intensidade dos avisos',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(22, 0, 22, 8),
+              child: Text(
+                'Só avisa quando há cartas pendentes. Quanto mais você ignora, '
+                'mais frequentes e chamativos ficam; no dia seguinte sobe um nível.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.muted),
+              ),
+            ),
+            for (final level in ReminderIntensity.values)
+              ListTile(
+                leading: Icon(
+                  switch (level) {
+                    ReminderIntensity.off => Icons.notifications_off_outlined,
+                    ReminderIntensity.light => Icons.notifications_none_rounded,
+                    ReminderIntensity.normal => Icons.notifications_rounded,
+                    ReminderIntensity.intense =>
+                      Icons.notifications_active_rounded,
+                  },
+                  color: level == current ? AppColors.orange : AppColors.muted,
+                ),
+                title: Text(level.label),
+                subtitle: Text(level.description),
+                trailing: level == current
+                    ? const Icon(Icons.check_rounded, color: AppColors.orange)
+                    : null,
+                onTap: () => Navigator.pop(context, level),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
     );
-    if (time == null) return;
-    await FlashcardReminder.setMinutes(time.hour * 60 + time.minute);
+    if (chosen == null) return;
+    await FlashcardReminder.setIntensity(chosen);
     await FlashcardReminder.refresh();
-    _message(
-      'Aviso diário às ${time.hour.toString().padLeft(2, '0')}:'
-      '${time.minute.toString().padLeft(2, '0')} quando houver cartas.',
-    );
+    _message('Avisos: ${chosen.label}.');
   }
 
   @override
@@ -132,8 +171,8 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
           icon: const Icon(Icons.help_outline_rounded),
         ),
         IconButton(
-          tooltip: 'Horário do aviso',
-          onPressed: _pickReminder,
+          tooltip: 'Intensidade dos avisos',
+          onPressed: _pickIntensity,
           icon: const Icon(Icons.notifications_active_outlined),
         ),
       ],
@@ -643,7 +682,8 @@ void showHowItWorks(BuildContext context) => showModalBottomSheet<void>(
         SizedBox(height: 6),
         Text(
           'Entram as cartas vencidas + até 20 novas por deck. Se sobrar carta '
-          'do dia, o app avisa no horário escolhido no sino.',
+          'do dia, o app avisa — cada vez mais insistente se você ignorar. '
+          'A intensidade fica no sino.',
         ),
       ],
     ),

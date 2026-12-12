@@ -299,69 +299,207 @@ class FlashcardRepository {
   }
 }
 
-/// Notificação diária "você tem flashcards para revisar".
+/// Intensidade dos avisos de flashcards pendentes.
+enum ReminderIntensity { off, light, normal, intense }
+
+extension ReminderIntensityInfo on ReminderIntensity {
+  String get label => switch (this) {
+    ReminderIntensity.off => 'Desligado',
+    ReminderIntensity.light => 'Leve',
+    ReminderIntensity.normal => 'Normal',
+    ReminderIntensity.intense => 'Insistente',
+  };
+
+  String get description => switch (this) {
+    ReminderIntensity.off => 'Nenhum aviso.',
+    ReminderIntensity.light => '2 avisos à noite.',
+    ReminderIntensity.normal =>
+      '5 avisos do meio-dia à noite, ficando mais chamativos.',
+    ReminderIntensity.intense =>
+      '10 avisos desde a manhã; os últimos tocam até você abrir.',
+  };
+
+  ReminderIntensity get stepUp => switch (this) {
+    ReminderIntensity.off => ReminderIntensity.off,
+    ReminderIntensity.light => ReminderIntensity.normal,
+    _ => ReminderIntensity.intense,
+  };
+}
+
+/// 0 = discreto, 1 = chamativo (alta prioridade + vibração),
+/// 2 = urgente (prioridade máxima, som insistente até abrir).
+typedef ReminderSlot = ({int hour, int minute, int stage});
+
+/// Horários de cada nível. Dentro do dia, cada aviso é mais chamativo que o
+/// anterior e os intervalos encurtam no fim do dia.
+List<ReminderSlot> reminderSlots(ReminderIntensity intensity) =>
+    switch (intensity) {
+      ReminderIntensity.off => const [],
+      ReminderIntensity.light => const [
+        (hour: 19, minute: 0, stage: 0),
+        (hour: 21, minute: 30, stage: 1),
+      ],
+      ReminderIntensity.normal => const [
+        (hour: 12, minute: 0, stage: 0),
+        (hour: 17, minute: 0, stage: 0),
+        (hour: 19, minute: 0, stage: 1),
+        (hour: 20, minute: 30, stage: 1),
+        (hour: 21, minute: 30, stage: 2),
+      ],
+      ReminderIntensity.intense => const [
+        (hour: 9, minute: 0, stage: 0),
+        (hour: 12, minute: 0, stage: 0),
+        (hour: 15, minute: 0, stage: 1),
+        (hour: 17, minute: 0, stage: 1),
+        (hour: 18, minute: 30, stage: 1),
+        (hour: 19, minute: 30, stage: 2),
+        (hour: 20, minute: 30, stage: 2),
+        (hour: 21, minute: 0, stage: 2),
+        (hour: 21, minute: 30, stage: 2),
+        (hour: 22, minute: 0, stage: 2),
+      ],
+    };
+
+/// Avisos de flashcards pendentes, que escalam enquanto você não atende.
 ///
-/// Notificações locais não conseguem consultar o banco na hora de tocar, então
-/// o app reagenda sempre que muda algo (abrir o app, terminar um estudo):
-///  - ainda há cartas hoje → avisa hoje no horário escolhido (ou amanhã, se o
-///    horário já passou);
-///  - tudo feito hoje → avisa no próximo dia que tiver revisão.
+/// Notificações locais não consultam o banco na hora de tocar, então o app
+/// reagenda tudo sempre que algo muda (abrir o app, terminar um estudo):
+///  - hoje, se ainda há cartas: os horários restantes do nível escolhido;
+///  - amanhã e depois, se as cartas continuarem lá: um nível acima a cada
+///    dia sem estudar (Leve → Normal → Insistente);
+///  - terminou tudo: cancela, e só agenda o próximo dia que tiver revisão.
 abstract final class FlashcardReminder {
-  static const _id = 0x7ffffffd;
-  static const _prefKey = 'flashcardsReminderMinutes';
-  static const defaultMinutes = 20 * 60;
+  static const _baseId = 0x7fff0000;
+  static const _slotsPerDay = 16;
+  static const _days = 3;
+  static const _prefKey = 'flashcardsIntensity';
 
-  static Future<int> minutes() async =>
-      ((await UserPreferences.reference.get()).data()?[_prefKey] as num?)
-          ?.toInt() ??
-      defaultMinutes;
+  static Future<ReminderIntensity> intensity() async {
+    final value =
+        (await UserPreferences.reference.get()).data()?[_prefKey] as String?;
+    return ReminderIntensity.values.firstWhere(
+      (i) => i.name == value,
+      orElse: () => ReminderIntensity.normal,
+    );
+  }
 
-  static Future<void> setMinutes(int value) =>
-      UserPreferences.reference.set({_prefKey: value}, SetOptions(merge: true));
+  static Future<void> setIntensity(ReminderIntensity value) => UserPreferences
+      .reference
+      .set({_prefKey: value.name}, SetOptions(merge: true));
+
+  static AndroidNotificationDetails _android(int stage) => switch (stage) {
+    0 => const AndroidNotificationDetails(
+      'flashcards_gentle',
+      'Flashcards: lembretes',
+      channelDescription: 'Primeiros avisos de cartas pendentes.',
+      importance: Importance.defaultImportance,
+      priority: Priority.defaultPriority,
+      category: AndroidNotificationCategory.reminder,
+    ),
+    1 => AndroidNotificationDetails(
+      'flashcards_strong',
+      'Flashcards: insistindo',
+      channelDescription: 'Avisos com vibração quando as cartas continuam lá.',
+      importance: Importance.high,
+      priority: Priority.high,
+      category: AndroidNotificationCategory.reminder,
+      enableVibration: true,
+      vibrationPattern: Int64List.fromList([0, 400, 250, 400]),
+    ),
+    _ => AndroidNotificationDetails(
+      'flashcards_urgent',
+      'Flashcards: urgente',
+      channelDescription: 'Últimos avisos do dia; o som repete até você abrir.',
+      importance: Importance.max,
+      priority: Priority.max,
+      category: AndroidNotificationCategory.reminder,
+      enableVibration: true,
+      vibrationPattern: Int64List.fromList([0, 700, 300, 700, 300, 700]),
+      // FLAG_INSISTENT: repete o som até a notificação ser aberta.
+      additionalFlags: Int32List.fromList([4]),
+    ),
+  };
+
+  static String _body(int stage, int dayOffset, int pending) {
+    final cards = pending == 1 ? '1 carta' : '$pending cartas';
+    if (dayOffset > 0) {
+      return stage == 2
+          ? 'Faz dias que as cartas estão acumulando. Bora revisar! 🔥'
+          : 'Você ainda tem flashcards esperando desde ontem.';
+    }
+    return switch (stage) {
+      0 => 'Você tem $cards para revisar hoje.',
+      1 => 'Ainda faltam $cards hoje. Leva só uns minutos!',
+      _ => 'Últimas horas do dia: $cards pendentes! 🔥',
+    };
+  }
+
+  static Future<void> _cancelAll() async {
+    await AlarmService.notifications.cancel(id: 0x7ffffffd); // aviso antigo
+    for (var i = 0; i < _slotsPerDay * _days; i++) {
+      await AlarmService.notifications.cancel(id: _baseId + i);
+    }
+  }
 
   static Future<void> refresh() async {
     if (kIsWeb) return;
     try {
       await AlarmService.initialize();
-      await AlarmService.notifications.cancel(id: _id);
+      await _cancelAll();
+      final level = await intensity();
+      if (level == ReminderIntensity.off) return;
       final now = DateTime.now();
+      final today = dayOnly(now);
       final summary = await FlashcardRepository().summary(now);
-      final total = summary.pending.values.fold(0, (a, b) => a + b);
-      final at = await minutes();
-      DateTime when;
-      String body;
-      if (total > 0) {
-        when = DateTime(now.year, now.month, now.day, at ~/ 60, at % 60);
-        if (!when.isAfter(now)) when = when.add(const Duration(days: 1));
-        body = total == 1
-            ? 'Você tem 1 flashcard para revisar hoje.'
-            : 'Você tem $total flashcards para revisar hoje.';
+      final pending = summary.pending.values.fold(0, (a, b) => a + b);
+
+      // Quais dias agendar e com que nível.
+      final plan = <(DateTime, ReminderIntensity, int)>[];
+      if (pending > 0) {
+        var dayLevel = level;
+        for (var d = 0; d < _days; d++) {
+          plan.add((
+            DateTime(today.year, today.month, today.day + d),
+            dayLevel,
+            d,
+          ));
+          dayLevel = dayLevel.stepUp;
+        }
       } else if (summary.nextDue != null) {
-        final d = summary.nextDue!;
-        when = DateTime(d.year, d.month, d.day, at ~/ 60, at % 60);
-        body = 'Seus flashcards de hoje estão esperando.';
-      } else {
-        return;
+        plan.add((summary.nextDue!, level, 0));
       }
-      await AlarmService.notifications.zonedSchedule(
-        id: _id,
-        title: 'Hora dos flashcards',
-        body: body,
-        scheduledDate: tz.TZDateTime.from(when, tz.local),
-        notificationDetails: const NotificationDetails(
-          android: AndroidNotificationDetails(
-            'safereen_task_reminders',
-            'Lembretes de tarefas',
-            importance: Importance.high,
-            priority: Priority.high,
-            playSound: true,
-          ),
-          iOS: DarwinNotificationDetails(presentSound: true),
-          macOS: DarwinNotificationDetails(presentSound: true),
-          windows: WindowsNotificationDetails(),
-        ),
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-      );
+
+      for (final (day, dayLevel, offset) in plan) {
+        final slots = reminderSlots(dayLevel);
+        final dayIndex = day.difference(today).inDays.clamp(0, _days - 1);
+        for (final (index, slot) in slots.indexed) {
+          final when = DateTime(
+            day.year,
+            day.month,
+            day.day,
+            slot.hour,
+            slot.minute,
+          );
+          if (!when.isAfter(now)) continue;
+          await AlarmService.notifications.zonedSchedule(
+            id: _baseId + dayIndex * _slotsPerDay + index,
+            title: slot.stage == 2
+                ? 'Flashcards pendentes!'
+                : 'Hora dos flashcards',
+            body: _body(slot.stage, offset, pending),
+            scheduledDate: tz.TZDateTime.from(when, tz.local),
+            notificationDetails: NotificationDetails(
+              android: _android(slot.stage),
+              iOS: const DarwinNotificationDetails(presentSound: true),
+              macOS: const DarwinNotificationDetails(presentSound: true),
+              windows: const WindowsNotificationDetails(),
+            ),
+            androidScheduleMode: slot.stage == 2
+                ? AndroidScheduleMode.exactAllowWhileIdle
+                : AndroidScheduleMode.inexactAllowWhileIdle,
+          );
+        }
+      }
     } catch (_) {
       // Sem permissão ou sem rede: tenta de novo na próxima abertura.
     }
