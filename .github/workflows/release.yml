@@ -13,23 +13,30 @@ on:
   push:
     tags:
       - 'v*.*.*'
+  # Botão "Run workflow": gera só o .zip do Windows de uma versão já lançada.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag já publicada (ex.: v1.4.0) para gerar o .zip do Windows'
+        required: true
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     outputs:
       name: ${{ steps.version.outputs.name }}
       patch: ${{ steps.version.outputs.patch }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -93,7 +100,7 @@ jobs:
           } > android/key.properties
           printf '%s' "$FIREBASE" > firebase.json
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -168,16 +175,40 @@ jobs:
   # release: se falhar, o APK já está publicado.
   windows:
     needs: build
+    # No push roda depois do Android; no botão manual roda sozinho.
+    if: ${{ !cancelled() && (needs.build.result == 'success' || github.event_name == 'workflow_dispatch') }}
     runs-on: windows-latest
     timeout-minutes: 60
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@v5
         with:
-          channel: stable
-          flutter-version: 3.47.4
-          cache: true
+          ref: ${{ env.TAG }}
+
+      - name: Versão a partir da tag
+        id: version
+        shell: bash
+        run: |
+          NAME="${TAG#v}"
+          if ! [[ "$NAME" =~ ^[0-9]+\.[0-9]+\.([0-9]+)$ ]]; then
+            echo "::error::Tag inválida: $TAG"; exit 1
+          fi
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "patch=$((10#${BASH_REMATCH[1]}))" >> "$GITHUB_OUTPUT"
+
+      # Instalação direta (a flutter-action passou a falhar no runner Windows).
+      - name: Instalar Flutter 3.47.4
+        shell: bash
+        run: |
+          git clone --depth 1 --branch 3.47.4 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - name: Conferir Flutter
+        shell: bash
+        run: |
+          flutter --version
+          flutter config --enable-windows-desktop
 
       - name: Firebase
         shell: bash
@@ -192,8 +223,8 @@ jobs:
           flutter pub get
           # No Windows o build-number entra na versão do .exe (máx. 65535).
           if ! flutter build windows --release \
-              --build-name=${{ needs.build.outputs.name }} \
-              --build-number=${{ needs.build.outputs.patch }} \
+              --build-name=${{ steps.version.outputs.name }} \
+              --build-number=${{ steps.version.outputs.patch }} \
               --dart-define-from-file=firebase.json \
               --dart-define=UPDATE_REPO=${{ github.repository }} 2>&1 | tee build.log; then
             # Logs completos exigem login; resumo e anotações não.
@@ -214,12 +245,12 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Compress-Archive -Path build/windows/x64/runner/Release/* `
-            -DestinationPath "dist/safereen-zone-v${{ needs.build.outputs.name }}-windows.zip"
+            -DestinationPath "dist/safereen-zone-v${{ steps.version.outputs.name }}-windows.zip"
 
       - name: Anexar à release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
+          tag_name: ${{ env.TAG }}
           files: dist/*.zip
           fail_on_unmatched_files: true
 
