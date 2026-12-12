@@ -3,11 +3,18 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+
 import '../games/sudoku_generator.dart';
 import '../theme/app_colors.dart';
 
 /// Estado de uma partida. Fica guardado por dificuldade enquanto o app estiver
 /// aberto, então alternar entre os níveis não reinicia o jogo.
+/// Cor dos números que você digita.
+const _userColor = Color(0xFF2563EB);
+
 class _SudokuGame {
   _SudokuGame(this.puzzle)
     : board = puzzle.puzzle.map((row) => [...row]).toList();
@@ -16,6 +23,9 @@ class _SudokuGame {
   final List<List<int>> board;
   int mistakes = 0;
   bool revealed = false;
+
+  /// Já contou no placar de concluídos?
+  bool counted = false;
 
   bool isFixed(int row, int column) => puzzle.puzzle[row][column] != 0;
 
@@ -63,6 +73,50 @@ class _SudokuPageState extends State<SudokuPage> {
   int? _selectedCell;
   int? _flashCell;
 
+  /// Jogos concluídos por dificuldade. Nunca diminui.
+  static final Map<String, int> _wins = {};
+
+  DocumentReference<Map<String, dynamic>>? get _winsDoc {
+    if (Firebase.apps.isEmpty) return null;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return null;
+    return FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .collection('settings')
+        .doc('sudoku');
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _winsDoc
+        ?.get()
+        .then((doc) {
+          final data = doc.data() ?? const {};
+          if (!mounted) return;
+          setState(() {
+            for (final difficulty in SudokuDifficulty.values) {
+              _wins[difficulty.name] =
+                  (data[difficulty.name] as num?)?.toInt() ?? 0;
+            }
+          });
+        })
+        .catchError((_) {});
+  }
+
+  void _countWin() {
+    final game = _game;
+    if (game.counted || game.revealed || !game.completed) return;
+    game.counted = true;
+    _wins[_difficulty.name] = (_wins[_difficulty.name] ?? 0) + 1;
+    _winsDoc
+        ?.set({
+          _difficulty.name: FieldValue.increment(1),
+        }, SetOptions(merge: true))
+        .catchError((_) {});
+  }
+
   _SudokuGame get _game => _games.putIfAbsent(
     _difficulty,
     () => _SudokuGame(SudokuGenerator.generate(_difficulty, random: Random())),
@@ -91,6 +145,7 @@ class _SudokuPageState extends State<SudokuPage> {
     if (_game.isFixed(row, column)) return;
     setState(() {
       _game.board[row][column] = value;
+      _countWin();
       if (value != 0 && value != _game.puzzle.solution[row][column]) {
         _game.mistakes++;
         _flashCell = selected;
@@ -129,7 +184,7 @@ class _SudokuPageState extends State<SudokuPage> {
           row == selected ~/ 9 ||
           column == selected % 9 ||
           (row ~/ 3 == selected ~/ 9 ~/ 3 && column ~/ 3 == selected % 9 ~/ 3);
-      if (sameUnit) return AppColors.purple.withValues(alpha: .1);
+      if (sameUnit) return _userColor.withValues(alpha: .07);
     }
     return _game.isFixed(row, column)
         ? AppColors.sand.withValues(alpha: .35)
@@ -156,7 +211,11 @@ class _SudokuPageState extends State<SudokuPage> {
                   for (final difficulty in SudokuDifficulty.values)
                     ButtonSegment(
                       value: difficulty,
-                      label: Text(difficulty.label),
+                      label: Text(
+                        (_wins[difficulty.name] ?? 0) > 0
+                            ? '${difficulty.label} 🏆${_wins[difficulty.name]}'
+                            : difficulty.label,
+                      ),
                     ),
                 ],
                 selected: {_difficulty},
@@ -243,7 +302,7 @@ class _SudokuPageState extends State<SudokuPage> {
                                               ? Colors.red.shade700
                                               : fixed
                                               ? AppColors.ink
-                                              : AppColors.purple,
+                                              : _userColor,
                                         ),
                                       ),
                                     ),
@@ -269,8 +328,8 @@ class _SudokuPageState extends State<SudokuPage> {
                 alignment: WrapAlignment.center,
                 spacing: 14,
                 children: [
-                  _Legend(color: AppColors.ink, label: 'dado'),
-                  _Legend(color: AppColors.purple, label: 'seu'),
+                  _Legend(color: AppColors.ink, label: 'número dado'),
+                  _Legend(color: _userColor, label: 'seu número'),
                   _Legend(color: Colors.red, label: 'errado'),
                 ],
               ),
@@ -306,10 +365,9 @@ class _SudokuPageState extends State<SudokuPage> {
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Text(
                     game.revealed
-                        ? 'Solução revelada.'
-                        : game.mistakes == 0
-                        ? 'Parabéns! Concluído sem erros.'
-                        : 'Parabéns! Sudoku concluído.',
+                        ? 'Solução revelada (não conta no placar).'
+                        : '${game.mistakes == 0 ? 'Parabéns! Concluído sem erros.' : 'Parabéns! Sudoku concluído.'}'
+                              '  ${_difficulty.label}: 🏆${_wins[_difficulty.name] ?? 1}',
                     style: const TextStyle(
                       color: AppColors.green,
                       fontSize: 18,
@@ -369,7 +427,7 @@ class _NumberKey extends StatelessWidget {
         onPressed: enabled && !done ? onTap : null,
         style: FilledButton.styleFrom(
           padding: EdgeInsets.zero,
-          backgroundColor: AppColors.purple,
+          backgroundColor: AppColors.ink,
           disabledBackgroundColor: done
               ? AppColors.green.withValues(alpha: .18)
               : null,
@@ -410,7 +468,7 @@ class _Legend extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     children: [
       Text(
-        '5',
+        '"5"',
         style: TextStyle(color: color, fontWeight: FontWeight.w800),
       ),
       const SizedBox(width: 4),
