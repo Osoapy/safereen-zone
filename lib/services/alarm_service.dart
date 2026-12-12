@@ -125,6 +125,15 @@ abstract final class AlarmService {
   static Future<void> clearCustomSound() =>
       _native.invokeMethod('clearCustomSound');
 
+  /// Permissão "Sobrepor a outros apps": deixa a tela do alarme abrir por
+  /// cima do que você estiver usando, sem precisar abrir o app.
+  static Future<bool> canDrawOverlays() async =>
+      !_isAndroid ||
+      (await _native.invokeMethod<bool>('canDrawOverlays') ?? true);
+
+  static Future<void> openOverlaySettings() =>
+      _native.invokeMethod('openOverlaySettings');
+
   static Future<void> openFullScreenSettings() =>
       _native.invokeMethod('openFullScreenIntentSettings');
 

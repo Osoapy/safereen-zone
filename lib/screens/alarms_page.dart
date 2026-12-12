@@ -21,12 +21,19 @@ class _AlarmsPageState extends State<AlarmsPage> {
   late final CollectionReference<Map<String, dynamic>> _alarms;
   bool _saving = false;
   bool _fullScreenAllowed = true;
+  bool _overlayAllowed = true;
   String? _customSound;
   AppLifecycleListener? _lifecycle;
 
   Future<void> _refreshFullScreen() async {
     final allowed = await AlarmService.canUseFullScreen();
-    if (mounted) setState(() => _fullScreenAllowed = allowed);
+    final overlay = await AlarmService.canDrawOverlays();
+    if (mounted) {
+      setState(() {
+        _fullScreenAllowed = allowed;
+        _overlayAllowed = overlay;
+      });
+    }
   }
 
   @override
@@ -574,6 +581,29 @@ class _AlarmsPageState extends State<AlarmsPage> {
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: _chooseSound,
+              ),
+            ),
+          ),
+        if (!_overlayAllowed)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 12),
+            child: Material(
+              color: AppColors.orange.withValues(alpha: .12),
+              borderRadius: BorderRadius.circular(20),
+              child: ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                leading: const Icon(
+                  Icons.layers_rounded,
+                  color: AppColors.orange,
+                ),
+                title: const Text('Permitir sobrepor outros apps'),
+                subtitle: const Text(
+                  'Para o alarme aparecer na tela mesmo com outro app aberto.',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: AlarmService.openOverlaySettings,
               ),
             ),
           ),

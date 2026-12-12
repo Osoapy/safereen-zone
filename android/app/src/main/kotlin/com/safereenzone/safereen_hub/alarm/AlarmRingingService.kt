@@ -83,9 +83,10 @@ class AlarmRingingService : Service() {
         if (player == null) startSound()
         if (vibrator == null) startVibration()
         AlarmBus.ringing(id, title)
-        // Com o app aberto o Android mostra só um aviso no topo; abrimos a
-        // tela do alarme direto (permitido porque o app está visível).
-        if (AlarmBus.appVisible) {
+        // Com o celular desbloqueado o Android mostra só um aviso no topo.
+        // Abrimos a tela do alarme direto quando é permitido: app visível ou
+        // permissão "Sobrepor a outros apps" concedida.
+        if (AlarmBus.appVisible || canOverlay(this)) {
             try {
                 startActivity(AlarmActivity.intent(this, id, title))
             } catch (_: Exception) {
@@ -249,6 +250,10 @@ class AlarmRingingService : Service() {
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
+
+        fun canOverlay(context: Context): Boolean =
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                android.provider.Settings.canDrawOverlays(context)
 
         fun ensureChannel(context: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return

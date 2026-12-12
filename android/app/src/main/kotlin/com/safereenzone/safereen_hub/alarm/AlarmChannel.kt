@@ -57,6 +57,18 @@ class AlarmChannel(
                     result.success(null)
                 }
                 "canUseFullScreenIntent" -> result.success(canUseFullScreenIntent())
+                "canDrawOverlays" -> result.success(AlarmRingingService.canOverlay(activity))
+                "openOverlaySettings" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        activity.startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:${activity.packageName}"),
+                            ),
+                        )
+                    }
+                    result.success(null)
+                }
                 "openFullScreenIntentSettings" -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                         activity.startActivity(
