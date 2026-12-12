@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
+import '../widgets/emoji_picker.dart';
 import '../services/user_preferences.dart';
 
 class JournalPage extends StatefulWidget {
@@ -178,10 +179,16 @@ class _JournalPageState extends State<JournalPage> {
                       child: TextField(
                         controller: moodEmoji,
                         textAlign: TextAlign.center,
+                        readOnly: true,
+                        style: const TextStyle(fontSize: 22),
                         decoration: const InputDecoration(
                           labelText: 'Emoji',
                           hintText: '🙂',
                         ),
+                        onTap: () async {
+                          final emoji = await showEmojiPicker(context);
+                          if (emoji != null) moodEmoji.text = emoji;
+                        },
                       ),
                     ),
                     const SizedBox(width: 12),
