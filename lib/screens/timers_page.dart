@@ -159,6 +159,18 @@ class _TimersPageState extends State<TimersPage> {
     return Duration(seconds: (data['seconds'] as num?)?.toInt() ?? 0);
   }
 
+  final _clearing = <String>{};
+
+  /// Limpa o estado de um timer que já chegou a zero (sem cancelar o
+  /// alarme, para não perder um "adiar" que você tenha escolhido).
+  void _clearEnded(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+    if (!_clearing.add(doc.id)) return;
+    doc.reference
+        .update({'endsAt': FieldValue.delete(), 'leftMs': FieldValue.delete()})
+        .whenComplete(() => _clearing.remove(doc.id))
+        .ignore();
+  }
+
   Future<void> _start(QueryDocumentSnapshot<Map<String, dynamic>> doc) async {
     final data = doc.data();
     if (!kIsWeb && !await AlarmService.requestPermissions()) {
@@ -277,19 +289,18 @@ class _TimersPageState extends State<TimersPage> {
   Widget _card(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data();
     final total = Duration(seconds: (data['seconds'] as num?)?.toInt() ?? 0);
-    final running = data['endsAt'] != null;
+    // Chegou a zero: o alarme já tocou; o timer volta a ser um timer normal,
+    // com a duração cheia e editável.
+    final ended = data['endsAt'] != null && _left(data) <= Duration.zero;
+    if (ended) _clearEnded(doc);
+    final running = data['endsAt'] != null && !ended;
     final paused = data['leftMs'] != null;
     var left = _left(data);
-    final finished = running && left <= Duration.zero;
     if (left.isNegative) left = Duration.zero;
     final progress = total.inMilliseconds == 0
         ? 0.0
         : 1 - left.inMilliseconds / total.inMilliseconds;
-    final color = finished
-        ? AppColors.orange
-        : running
-        ? AppColors.purple
-        : AppColors.muted;
+    final color = running ? AppColors.purple : AppColors.muted;
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 14, 10, 14),
       decoration: BoxDecoration(
@@ -320,9 +331,7 @@ class _TimersPageState extends State<TimersPage> {
                         ),
                       ),
                       Text(
-                        finished
-                            ? 'Acabou!'
-                            : running || paused
+                        running || paused
                             ? formatTimer(left)
                             : formatTimer(total),
                         style: TextStyle(
@@ -336,7 +345,7 @@ class _TimersPageState extends State<TimersPage> {
                   ),
                 ),
               ),
-              if (running && !finished)
+              if (running)
                 IconButton.filled(
                   tooltip: 'Pausar',
                   style: IconButton.styleFrom(
@@ -346,7 +355,7 @@ class _TimersPageState extends State<TimersPage> {
                   onPressed: () => _pause(doc),
                   icon: const Icon(Icons.pause_rounded),
                 )
-              else if (!finished)
+              else
                 IconButton.filled(
                   tooltip: paused ? 'Continuar' : 'Iniciar',
                   style: IconButton.styleFrom(backgroundColor: AppColors.green),
