@@ -60,12 +60,13 @@ class LauncherConfig {
   bool showFrequent = true;
   bool alphabetBar = true;
   String alphabetSide = 'right'; // right | left
-  bool autoKeyboard = true;
+  // Deslizar para cima abre só a lista; o teclado vem ao deslizar para baixo.
+  bool autoKeyboard = false;
   bool enterOpensFirst = true;
   bool hiddenInSearch = true;
 
   // Gestos
-  String swipeDown = 'search'; // search | notifications | none
+  String swipeDown = 'notifications'; // notifications | search | none
   String doubleTap = 'none'; // none | lock | app
   String? doubleTapApp;
   String? swipeLeftApp;
@@ -125,10 +126,10 @@ class LauncherConfig {
     'showFrequent': showFrequent,
     'alphabetBar': alphabetBar,
     'alphabetSide': alphabetSide,
-    'autoKeyboard': autoKeyboard,
+    'keyboardOnOpen': autoKeyboard,
     'enterOpensFirst': enterOpensFirst,
     'hiddenInSearch': hiddenInSearch,
-    'swipeDown': swipeDown,
+    'swipeDownAction': swipeDown,
     'doubleTap': doubleTap,
     'doubleTapApp': doubleTapApp,
     'swipeLeftApp': swipeLeftApp,
@@ -206,10 +207,10 @@ class LauncherConfig {
     c.showFrequent = read('showFrequent', c.showFrequent);
     c.alphabetBar = read('alphabetBar', c.alphabetBar);
     c.alphabetSide = read('alphabetSide', c.alphabetSide);
-    c.autoKeyboard = read('autoKeyboard', c.autoKeyboard);
+    c.autoKeyboard = read('keyboardOnOpen', c.autoKeyboard);
     c.enterOpensFirst = read('enterOpensFirst', c.enterOpensFirst);
     c.hiddenInSearch = read('hiddenInSearch', c.hiddenInSearch);
-    c.swipeDown = read('swipeDown', c.swipeDown);
+    c.swipeDown = read('swipeDownAction', c.swipeDown);
     c.doubleTap = read('doubleTap', c.doubleTap);
     c.doubleTapApp = readNullable('doubleTapApp');
     c.swipeLeftApp = readNullable('swipeLeftApp');

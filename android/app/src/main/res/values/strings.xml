@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="lock_service_name">Safereen Launcher: bloquear tela</string>
-    <string name="lock_service_description">Usado só para bloquear a tela quando você toca duas vezes na tela inicial do Safereen Launcher. Não lê nem guarda nada do que aparece na tela.</string>
+    <string name="lock_service_name">Safereen Launcher</string>
+    <string name="lock_service_description">Faz os gestos de navegação do Safereen (deslizar das bordas para início, voltar e recentes) e bloqueia a tela no toque duplo da tela inicial. Não lê nem guarda nada do que aparece na tela.</string>
+    <string name="keyboard_name">Safereen Zone</string>
+    <string name="keyboard_subtype_pt">Português (Brasil)</string>
+    <string name="keyboard_subtype_en">English (US)</string>
+    <string name="keyboard_subtype_es">Español</string>
 </resources>

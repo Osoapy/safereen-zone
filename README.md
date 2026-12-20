@@ -101,6 +101,31 @@ em Configurações › Acessibilidade. Como o APK não vem da Play Store, o Andr
 13+ pode deixar a opção cinza: Informações do app › ⋮ › **Permitir
 configurações restritas** e tente de novo.
 
+### Gestos do Safereen (recomendado no Xiaomi, sem root)
+
+Com o Safereen como tela inicial padrão, o HyperOS troca os gestos pelos 3
+botões. Em Launcher › **Gestos do Safereen**, o próprio app faz os gestos com
+faixas invisíveis nas bordas (pelo serviço de acessibilidade):
+
+- Deslizar de baixo para cima: início.
+- Deslizar de baixo para cima e segurar: recentes.
+- Deslizar de uma borda lateral para dentro: voltar.
+
+Para os 3 botões sumirem, dê uma vez pelo PC a permissão
+`WRITE_SECURE_SETTINGS`:
+```powershell
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" shell pm grant com.safereenzone.safereen_hub android.permission.WRITE_SECURE_SETTINGS
+```
+
+- Ligue o serviço em Acessibilidade › Apps baixados › Safereen Launcher. Se a
+  opção estiver cinza: Informações do app › ⋮ › Permitir configurações
+  restritas.
+- Os gestos rodam num processo próprio. Se o HyperOS fechar o app (ex.: ao
+  arrastar o card nos recentes), o Safereen religa o serviço sozinho ao voltar
+  para a tela inicial. Para evitar isso, segure o card do Safereen nos
+  recentes e toque no cadeado.
+- Desligando os gestos (ou o serviço), os 3 botões voltam.
+
 ### Gestos no Xiaomi / Redmi / POCO
 
 Quando outro launcher vira o padrão, o MIUI/HyperOS troca os gestos pelos 3

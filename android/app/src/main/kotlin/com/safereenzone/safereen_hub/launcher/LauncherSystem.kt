@@ -213,14 +213,52 @@ object Wallpapers {
  * Serviço de acessibilidade mínimo: só serve para bloquear a tela com o toque
  * duplo (GLOBAL_ACTION_LOCK_SCREEN, Android 9+). Não lê nada da tela.
  */
+/**
+ * Serviço de acessibilidade do launcher: bloqueia a tela (toque duplo) e
+ * desenha os gestos próprios de navegação ([NavGestures]).
+ *
+ * Roda no processo separado ":gestos", para que fechar o Safereen nos
+ * recentes não derrube os gestos. O app fala com ele por broadcast.
+ */
 class LockService : AccessibilityService() {
+    private lateinit var gestures: GestureOverlay
+
+    private val commands = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.getStringExtra("command")) {
+                "lock" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+                }
+                "refresh" -> gestures.refresh()
+            }
+        }
+    }
+
     override fun onServiceConnected() {
-        instance = this
+        gestures = GestureOverlay(this)
+        gestures.refresh()
+        androidx.core.content.ContextCompat.registerReceiver(
+            this,
+            commands,
+            android.content.IntentFilter(ACTION),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        instance = null
+        shutdown()
         return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        shutdown()
+        super.onDestroy()
+    }
+
+    private fun shutdown() {
+        if (!::gestures.isInitialized) return
+        gestures.detach()
+        runCatching { unregisterReceiver(commands) }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
@@ -228,12 +266,72 @@ class LockService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     companion object {
-        @Volatile
-        var instance: LockService? = null
+        private const val ACTION = "com.safereenzone.safereen_hub.LAUNCHER_SERVICE"
 
-        fun lock(): Boolean =
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
-                instance?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) == true
+        fun component(context: Context) = ComponentName(context, LockService::class.java)
+
+        /** Serviço ligado e conectado agora (consulta o sistema, vale entre processos). */
+        fun isRunning(context: Context): Boolean {
+            val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE)
+                as android.view.accessibility.AccessibilityManager
+            val id = component(context).flattenToShortString()
+            val full = component(context).flattenToString()
+            return manager.getEnabledAccessibilityServiceList(
+                android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK,
+            ).any { it.id == id || it.id == full }
+        }
+
+        fun send(context: Context, command: String): Boolean {
+            if (!isRunning(context)) return false
+            context.sendBroadcast(
+                Intent(ACTION).setPackage(context.packageName).putExtra("command", command),
+            )
+            return true
+        }
+
+        fun lock(context: Context): Boolean =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && send(context, "lock")
+
+        /**
+         * Se o processo dos gestos morreu, o Android marca o serviço como
+         * "travado" e não religa sozinho. Com WRITE_SECURE_SETTINGS dá para
+         * desligar e religar o serviço; sem ela, os botões do sistema voltam
+         * para ninguém ficar sem navegação.
+         */
+        private var lastEnsure = 0L
+
+        fun ensure(context: Context) {
+            if (!NavGestures.isOn(context) || isRunning(context)) return
+            val now = System.currentTimeMillis()
+            if (now - lastEnsure < 3_000) return
+            lastEnsure = now
+            val resolver = context.contentResolver
+            val key = Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            val current = Settings.Secure.getString(resolver, key).orEmpty()
+            val mine = component(context).flattenToString()
+            if (Xiaomi.canWrite(context) && current.split(':').any {
+                    it.equals(mine, true) || it.equals(component(context).flattenToShortString(), true)
+                }) {
+                try {
+                    val others = current.split(':').filter {
+                        it.isNotBlank() && !it.equals(mine, true) &&
+                            !it.equals(component(context).flattenToShortString(), true)
+                    }
+                    // Desliga e religa com intervalo (seguidos, o sistema ignora).
+                    Settings.Secure.putString(resolver, key, others.joinToString(":"))
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        runCatching {
+                            Settings.Secure.putString(resolver, key, (others + mine).joinToString(":"))
+                            Settings.Secure.putInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+                        }
+                    }, 600)
+                    return
+                } catch (_: SecurityException) {
+                    // Cai para devolver os botões.
+                }
+            }
+            NavGestures.hideSystemButtons(context, false)
+        }
     }
 }
 

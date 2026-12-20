@@ -65,16 +65,21 @@ void main() {
     await tester.pumpWidget(const LauncherApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('WhatsApp'), findsOneWidget);
-    expect(find.text('YouTube'), findsOneWidget);
-    expect(find.text('Câmera'), findsNothing);
+    // A gaveta fica na árvore (invisível) para o teclado abrir rápido.
+    expect(find.text('WhatsApp').hitTestable(), findsOneWidget);
+    expect(find.text('YouTube').hitTestable(), findsOneWidget);
+    expect(find.text('Câmera').hitTestable(), findsNothing);
 
-    await tester.tap(find.text('WhatsApp'));
+    await tester.tap(find.text('WhatsApp').hitTestable());
     await tester.pump(const Duration(milliseconds: 500));
     expect(launched, ['com.whatsapp']);
 
     // Deslizar para cima abre a gaveta.
-    await tester.fling(find.text('YouTube'), const Offset(0, -400), 1500);
+    await tester.fling(
+      find.text('YouTube').hitTestable(),
+      const Offset(0, -400),
+      1500,
+    );
     await tester.pumpAndSettle();
     expect(find.text('Câmera'), findsOneWidget);
     expect(find.text('Buscar apps'), findsOneWidget);
@@ -96,7 +101,12 @@ void main() {
 
     await tester.pumpWidget(const MaterialApp(home: LauncherSettingsPage()));
     await tester.pumpAndSettle();
-    expect(find.text('Gestos no Xiaomi / Redmi'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Usar os gestos do Safereen'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Usar os gestos do Safereen'), findsOneWidget);
 
     await tester.scrollUntilVisible(
       find.text('Grade'),

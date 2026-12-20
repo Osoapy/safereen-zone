@@ -110,6 +110,9 @@ void main() {
     final date = DateTime(2026, 12, 20, 7, 5, 9);
     expect(formatLauncherDate(date, 'short'), 'dom, 20 dez');
     expect(formatLauncherDate(date, 'long'), 'domingo, 20 de dezembro');
+    expect(formatLauncherDate(date, 'weekday'), 'domingo');
+    expect(formatLauncherDate(date, 'dayMonth'), '20 de dezembro');
+    expect(formatLauncherDate(date, 'dayMonthShort'), '20 dez');
     expect(formatClock(date, h24: true), '07:05');
     expect(formatClock(date, h24: true, seconds: true), '07:05:09');
     expect(formatClock(DateTime(2026, 1, 1, 19, 30), h24: false), '7:30');

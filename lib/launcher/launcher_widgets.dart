@@ -97,23 +97,23 @@ class AppIconView extends StatelessWidget {
   }
 }
 
-/// Relógio, data, próximo alarme e bateria.
+/// Relógio, data e bateria.
 class LauncherClock extends StatelessWidget {
   const LauncherClock({
     super.key,
     required this.config,
     required this.now,
-    this.nextAlarm,
     this.battery,
     this.onClockTap,
+    this.onClockLongPress,
     this.onDateTap,
   });
 
   final LauncherConfig config;
   final DateTime now;
-  final DateTime? nextAlarm;
   final ({int level, bool charging})? battery;
   final VoidCallback? onClockTap;
+  final VoidCallback? onClockLongPress;
   final VoidCallback? onDateTap;
 
   CrossAxisAlignment get _cross => switch (config.align) {
@@ -176,8 +176,6 @@ class LauncherClock extends StatelessWidget {
     };
 
     final info = <String>[
-      if (config.showNextAlarm && nextAlarm != null)
-        '⏰ ${formatClock(nextAlarm!, h24: config.clock24h)}',
       if (config.showBattery && battery != null)
         '${battery!.charging ? '⚡' : '🔋'} ${battery!.level}%',
     ];
@@ -195,6 +193,7 @@ class LauncherClock extends StatelessWidget {
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onClockTap,
+            onLongPress: onClockLongPress,
             child: clock,
           ),
         if (config.showDate)
@@ -297,7 +296,7 @@ class AppRow extends StatelessWidget {
     required this.fontSize,
     required this.showIcon,
     required this.onTap,
-    required this.onLongPress,
+    this.onLongPress,
     this.weight = FontWeight.w400,
     this.height,
   });
@@ -309,7 +308,7 @@ class AppRow extends StatelessWidget {
   final FontWeight weight;
   final double? height;
   final void Function(Rect from) onTap;
-  final VoidCallback onLongPress;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -373,7 +372,7 @@ class AppTile extends StatelessWidget {
   final LauncherConfig config;
   final bool showLabel;
   final void Function(Rect from) onTap;
-  final VoidCallback onLongPress;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) => Builder(

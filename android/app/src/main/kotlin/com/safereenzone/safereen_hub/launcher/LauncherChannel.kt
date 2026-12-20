@@ -106,7 +106,7 @@ class LauncherChannel(
                     )
                 }
                 "expandNotifications" -> result.success(SystemActions.expandNotifications(activity))
-                "lockScreen" -> result.success(LockService.lock())
+                "lockScreen" -> result.success(LockService.lock(activity))
                 "openAccessibilitySettings" -> result.success(start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
                 "nextAlarm" -> result.success(
                     (activity.getSystemService(Context.ALARM_SERVICE) as AlarmManager).nextAlarmClock?.triggerTime,
@@ -124,12 +124,23 @@ class LauncherChannel(
                     mapOf(
                         "enabled" to LauncherState.isEnabled(activity),
                         "isDefault" to LauncherState.isDefault(activity),
-                        "lockService" to (LockService.instance != null),
+                        "lockService" to LockService.isRunning(activity),
                         "suPresent" to Root.suPresent(),
+                        "ownGestures" to NavGestures.isOn(activity),
+                        "ownGesturesPill" to NavGestures.showPill(activity),
+                        "buttonsHidden" to NavGestures.buttonsHidden(activity),
                     ) + Xiaomi.info(activity),
                 )
                 "setEnabled" -> {
                     LauncherState.setEnabled(activity, call.argument<Boolean>("enabled") ?: false)
+                    result.success(null)
+                }
+                "setOwnGestures" -> {
+                    NavGestures.set(
+                        activity,
+                        call.argument<Boolean>("enabled") ?: false,
+                        call.argument<Boolean>("pill"),
+                    )
                     result.success(null)
                 }
                 "requestDefault" -> result.success(LauncherState.requestDefault(activity))

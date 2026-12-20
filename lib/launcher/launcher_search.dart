@@ -146,10 +146,20 @@ const _monthsLong = [
   'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro',
 ];
 
-/// "dom, 20 dez" ou "domingo, 20 de dezembro".
-String formatLauncherDate(DateTime date, String format) => format == 'long'
-    ? '${_weekdaysLong[date.weekday - 1]}, ${date.day} de ${_monthsLong[date.month - 1]}'
-    : '${_weekdays[date.weekday - 1]}, ${date.day} ${_months[date.month - 1]}';
+/// Data da tela inicial no formato escolhido.
+String formatLauncherDate(DateTime date, String format) {
+  final weekday = _weekdays[date.weekday - 1];
+  final weekdayLong = _weekdaysLong[date.weekday - 1];
+  final month = _months[date.month - 1];
+  final monthLong = _monthsLong[date.month - 1];
+  return switch (format) {
+    'long' => '$weekdayLong, ${date.day} de $monthLong',
+    'weekday' => weekdayLong,
+    'dayMonth' => '${date.day} de $monthLong',
+    'dayMonthShort' => '${date.day} $month',
+    _ => '$weekday, ${date.day} $month',
+  };
+}
 
 /// "07:05" (24 h) ou "7:05" (12 h, sem AM/PM no relógio grande).
 String formatClock(DateTime time, {required bool h24, bool seconds = false}) {

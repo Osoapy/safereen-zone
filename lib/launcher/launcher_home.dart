@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 
 import '../app.dart';
 import 'launcher_bridge.dart';
+import 'launcher_clock_picker.dart';
+import 'launcher_favorites.dart';
 import 'launcher_config.dart';
 import 'launcher_drawer.dart';
 import 'launcher_settings_page.dart';
@@ -44,10 +46,10 @@ class _LauncherHomeState extends State<LauncherHome>
   StreamSubscription<String>? _events;
   Timer? _tick;
   DateTime _now = DateTime.now();
-  DateTime? _nextAlarm;
   ({int level, bool charging})? _battery;
 
   double _dragDy = 0;
+  bool _dragFromEdge = false;
   DateTime? _downAt;
   Offset? _downPos;
   DateTime? _lastTapAt;
@@ -125,14 +127,8 @@ class _LauncherHomeState extends State<LauncherHome>
 
   Future<void> _refreshInfo() async {
     try {
-      final alarm = await LauncherBridge.nextAlarm();
       final battery = await LauncherBridge.battery();
-      if (mounted) {
-        setState(() {
-          _nextAlarm = alarm;
-          _battery = battery;
-        });
-      }
+      if (mounted) setState(() => _battery = battery);
     } catch (_) {
       // Informação extra: sem ela o relógio continua.
     }
@@ -170,9 +166,16 @@ class _LauncherHomeState extends State<LauncherHome>
   // Gaveta
 
   void _onDrawerStatus(AnimationStatus status) {
-    if (status == AnimationStatus.completed && _config.autoKeyboard) {
-      _searchFocus.requestFocus();
-    } else if (status == AnimationStatus.dismissed) {
+    // animateTo termina sempre em "completed", inclusive ao fechar (valor 0).
+    if (status != AnimationStatus.completed &&
+        status != AnimationStatus.dismissed) {
+      return;
+    }
+    if (_drawer.value >= 1) {
+      if (_config.autoKeyboard && !_searchFocus.hasFocus) {
+        _searchFocus.requestFocus();
+      }
+    } else if (_drawer.value <= 0) {
       _search.clear();
       _searchFocus.unfocus();
     }
@@ -289,6 +292,19 @@ class _LauncherHomeState extends State<LauncherHome>
     }
   }
 
+  Future<void> _pickClock() async {
+    final variant = await showClockPicker(
+      context,
+      config: _config,
+      now: _now,
+      onMore: _openSettings,
+    );
+    if (variant == null || !mounted) return;
+    await _update(variant.apply);
+    _now = DateTime.now();
+    _scheduleTick();
+  }
+
   Future<void> _onClockTap() async {
     switch (_config.clockTap) {
       case 'alarms':
@@ -351,8 +367,9 @@ class _LauncherHomeState extends State<LauncherHome>
                         child: _home(height),
                       ),
                     ),
-                  if (t > 0)
-                    IgnorePointer(
+                  // Sempre na árvore: o teclado pode abrir junto com a animação.
+                  RepaintBoundary(
+                    child: IgnorePointer(
                       ignoring: t < .98,
                       child: Opacity(
                         opacity: t.clamp(0, 1),
@@ -375,6 +392,7 @@ class _LauncherHomeState extends State<LauncherHome>
                         ),
                       ),
                     ),
+                  ),
                 ],
               );
             },
@@ -403,31 +421,32 @@ class _LauncherHomeState extends State<LauncherHome>
             },
             style: launcherText(_config, size: 16, opacity: .75),
           )
-        : Column(
-            mainAxisSize: MainAxisSize.min,
+        : FavoritesColumn(
+            apps: favorites,
+            spacing: _config.favSpacing,
             crossAxisAlignment: cross,
-            children: [
-              for (final app in favorites)
-                Padding(
-                  padding: EdgeInsets.symmetric(
-                    vertical: _config.favSpacing / 2,
-                  ),
-                  child: AppRow(
-                    app: app,
-                    config: _config,
-                    fontSize: _config.favFontSize,
-                    weight: launcherWeight(_config.favWeight),
-                    showIcon: _config.favIcons,
-                    onTap: (rect) => _launch(app, rect),
-                    onLongPress: () => showAppActions(
-                      context,
-                      app: app,
-                      config: _config,
-                      update: _update,
-                    ),
-                  ),
-                ),
-            ],
+            itemBuilder: (app) => AppRow(
+              app: app,
+              config: _config,
+              fontSize: _config.favFontSize,
+              weight: launcherWeight(_config.favWeight),
+              showIcon: _config.favIcons,
+              onTap: (rect) => _launch(app, rect),
+            ),
+            onReorder: (keys) => _update((c) {
+              // Mantém no fim os favoritos de apps que não estão instalados.
+              final missing = [
+                for (final k in c.favorites)
+                  if (!keys.contains(k)) k,
+              ];
+              c.favorites = [...keys, ...missing];
+            }),
+            onActions: (app) => showAppActions(
+              context,
+              app: app,
+              config: _config,
+              update: _update,
+            ),
           );
     final favoritesArea = Expanded(
       child: Align(
@@ -456,14 +475,22 @@ class _LauncherHomeState extends State<LauncherHome>
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onLongPress: _openSettings,
-        onVerticalDragStart: (_) => _dragDy = 0,
+        onVerticalDragStart: (details) {
+          _dragDy = 0;
+          final media = MediaQuery.of(context);
+          final edge = media.systemGestureInsets.bottom.clamp(24.0, 64.0) + 16;
+          _dragFromEdge = details.globalPosition.dy > media.size.height - edge;
+        },
         onVerticalDragUpdate: (details) {
+          // Começou na borda de baixo: é o gesto do sistema (início/recentes).
+          if (_dragFromEdge) return;
           _dragDy += details.delta.dy;
           if (_dragDy < 0 || _drawer.value > 0) {
             _drawer.value = (-_dragDy / (height * .45)).clamp(0, 1);
           }
         },
         onVerticalDragEnd: (details) {
+          if (_dragFromEdge) return;
           final velocity = details.primaryVelocity ?? 0;
           if (_drawer.value > 0) {
             if (velocity < -350 || _drawer.value > .3) {
@@ -489,9 +516,9 @@ class _LauncherHomeState extends State<LauncherHome>
                 LauncherClock(
                   config: _config,
                   now: _now,
-                  nextAlarm: _nextAlarm,
                   battery: _battery,
                   onClockTap: _config.clockTap == 'none' ? null : _onClockTap,
+                  onClockLongPress: _pickClock,
                   onDateTap: _config.dateTap == 'calendar'
                       ? LauncherBridge.openCalendar
                       : null,

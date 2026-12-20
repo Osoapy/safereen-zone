@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../theme/app_colors.dart';
+import '../widgets/keyboard_tile.dart';
 import 'launcher_bridge.dart';
 import 'launcher_config.dart';
 import 'launcher_widgets.dart';
@@ -221,9 +222,12 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
         value: status.enabled,
         onChanged: (value) async {
           await LauncherBridge.setEnabled(value);
-          if (!value && status.isDefault) {
-            _snack('Escolha a tela inicial da Xiaomi de novo, se pedir.');
-            await LauncherBridge.openHomeSettings();
+          if (!value) {
+            await LauncherBridge.setOwnGestures(false);
+            if (status.isDefault) {
+              _snack('Escolha a tela inicial da Xiaomi de novo, se pedir.');
+              await LauncherBridge.openHomeSettings();
+            }
           }
           await _refreshStatus();
         },
@@ -249,12 +253,101 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
             }
           },
         ),
+      if (status.enabled) ..._ownGestures(status),
+      const _Title('Teclado'),
+      const KeyboardTile(),
+    ];
+  }
+
+  List<Widget> _ownGestures(LauncherStatus status) {
+    final grant =
+        'adb shell pm grant ${status.package} android.permission.WRITE_SECURE_SETTINGS';
+    final on = status.ownGestures;
+    return [
+      const _Title('Gestos do Safereen'),
+      _Card(
+        children: [
+          const Text(
+            'Gestos de navegação feitos pelo próprio Safereen, sem root: '
+            'deslize de baixo para cima para ir ao início, deslize e segure '
+            'para os recentes e deslize de uma borda lateral para dentro para '
+            'voltar.',
+            style: TextStyle(color: AppColors.muted),
+          ),
+          const SizedBox(height: 8),
+          _SwitchTile(
+            icon: Icons.swipe_up_rounded,
+            title: 'Usar os gestos do Safereen',
+            subtitle: on && !status.lockService
+                ? 'Falta ligar o serviço de acessibilidade (abaixo).'
+                : 'Substitui os gestos do sistema.',
+            value: on,
+            onChanged: (value) async {
+              await LauncherBridge.setOwnGestures(value);
+              await _refreshStatus();
+            },
+          ),
+          if (on) ...[
+            _SwitchTile(
+              icon: Icons.horizontal_rule_rounded,
+              title: 'Mostrar a barrinha',
+              subtitle: 'Linha branca na borda de baixo, como no sistema.',
+              value: status.ownGesturesPill,
+              onChanged: (value) async {
+                await LauncherBridge.setOwnGestures(true, pill: value);
+                await _refreshStatus();
+              },
+            ),
+            _Tile(
+              icon: status.lockService
+                  ? Icons.check_circle_rounded
+                  : Icons.accessibility_new_rounded,
+              iconColor: status.lockService
+                  ? AppColors.green
+                  : AppColors.purple,
+              title: status.lockService
+                  ? 'Serviço de acessibilidade ligado'
+                  : 'Ligar o serviço de acessibilidade',
+              subtitle: status.lockService
+                  ? 'É ele que faz os gestos.'
+                  : 'Acessibilidade › Apps baixados › Safereen Launcher. Se '
+                        'estiver cinza: Informações do app › ⋮ › Permitir '
+                        'configurações restritas.',
+              onTap: LauncherBridge.openAccessibilitySettings,
+            ),
+            if (status.xiaomi && !status.canWriteSecure) ...[
+              const SizedBox(height: 8),
+              const Text(
+                'Para esconder os 3 botões do sistema, dê esta permissão uma '
+                'vez pelo computador (Depuração USB ligada):',
+              ),
+              const SizedBox(height: 8),
+              _Command(text: grant, onCopied: () => _snack('Comando copiado.')),
+            ] else if (status.xiaomi)
+              _Tile(
+                icon: status.buttonsHidden
+                    ? Icons.check_circle_rounded
+                    : Icons.smart_button_rounded,
+                iconColor: status.buttonsHidden
+                    ? AppColors.green
+                    : AppColors.muted,
+                title: status.buttonsHidden
+                    ? 'Botões do sistema escondidos'
+                    : 'Os botões do sistema voltam quando os gestos param',
+                subtitle: 'Se o serviço for desligado, os 3 botões voltam.',
+                onTap: _refreshStatus,
+              ),
+          ],
+        ],
+      ),
     ];
   }
 
   List<Widget> _xiaomi() {
     final status = _status;
-    if (status == null || !status.xiaomi) return const [];
+    if (status == null || !status.xiaomi || status.ownGestures) {
+      return const [];
+    }
     final root = _root;
     final grant =
         'adb shell pm grant ${status.package} android.permission.WRITE_SECURE_SETTINGS';
@@ -584,16 +677,12 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
         options: const {
           'short': 'dom, 20 dez',
           'long': 'domingo, 20 de dezembro',
+          'weekday': 'Só o dia da semana (domingo)',
+          'dayMonth': 'Só dia e mês (20 de dezembro)',
+          'dayMonthShort': 'Só dia e mês curto (20 dez)',
         },
         onChanged: (v) => _set((c) => c.dateFormat = v),
       ),
-    _SwitchTile(
-      icon: Icons.alarm_rounded,
-      title: 'Próximo alarme',
-      subtitle: 'De qualquer app de alarme.',
-      value: c.showNextAlarm,
-      onChanged: (v) => _set((c) => c.showNextAlarm = v),
-    ),
     _SwitchTile(
       icon: Icons.battery_5_bar_rounded,
       title: 'Bateria',
@@ -865,7 +954,8 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
       ),
     _SwitchTile(
       icon: Icons.keyboard_rounded,
-      title: 'Abrir o teclado junto',
+      title: 'Teclado ao deslizar para cima',
+      subtitle: 'Abre a lista de apps já com o teclado na busca.',
       value: c.autoKeyboard,
       onChanged: (v) => _set((c) => c.autoKeyboard = v),
     ),
@@ -895,8 +985,8 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
       title: 'Deslizar para baixo',
       value: c.swipeDown,
       options: const {
-        'search': 'Busca',
         'notifications': 'Notificações',
+        'search': 'Busca',
         'none': 'Nada',
       },
       onChanged: (v) => _set((c) => c.swipeDown = v),
@@ -1118,7 +1208,6 @@ class _Preview extends StatelessWidget {
                 LauncherClock(
                   config: config,
                   now: DateTime.now(),
-                  nextAlarm: DateTime.now().add(const Duration(hours: 8)),
                   battery: (level: 76, charging: false),
                 ),
                 const SizedBox(height: 18),

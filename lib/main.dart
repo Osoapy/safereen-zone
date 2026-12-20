@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'app.dart';
 import 'firebase_config.dart';
+import 'keyboard/keyboard_settings_page.dart';
 import 'launcher/launcher_home.dart';
 
 Future<void> main() async {
@@ -30,4 +31,18 @@ Future<void> main() async {
 void launcherMain() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const LauncherApp());
+}
+
+/// Configurações do teclado, abertas pela engrenagem do teclado. Sem Firebase.
+@pragma('vm:entry-point')
+void keyboardSettingsMain() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(
+    MaterialApp(
+      title: 'Teclado',
+      debugShowCheckedModeBanner: false,
+      theme: safereenTheme(),
+      home: const KeyboardSettingsPage(standalone: true),
+    ),
+  );
 }

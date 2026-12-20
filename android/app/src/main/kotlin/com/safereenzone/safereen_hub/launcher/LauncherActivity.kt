@@ -23,6 +23,7 @@ import io.flutter.embedding.engine.FlutterEngine
  */
 class LauncherActivity : FlutterActivity() {
     private var channel: LauncherChannel? = null
+    private var keyboard: com.safereenzone.safereen_hub.keyboard.KeyboardChannel? = null
 
     private val packages = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -68,11 +69,13 @@ class LauncherActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         Xiaomi.enforce(this)
+        LockService.ensure(this)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         channel = LauncherChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        keyboard = com.safereenzone.safereen_hub.keyboard.KeyboardChannel(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -85,6 +88,8 @@ class LauncherActivity : FlutterActivity() {
         runCatching { unregisterReceiver(packages) }
         contentResolver.unregisterContentObserver(gestures)
         channel?.dispose()
+        keyboard?.dispose()
+        keyboard = null
         channel = null
         super.onDestroy()
     }

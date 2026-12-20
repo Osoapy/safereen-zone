@@ -40,6 +40,13 @@ class LauncherStatus {
   bool get canWriteSecure => _data['canWriteSecure'] == true;
   bool get suPresent => _data['suPresent'] == true;
 
+  /// Gestos próprios do Safereen (faixas nas bordas).
+  bool get ownGestures => _data['ownGestures'] == true;
+  bool get ownGesturesPill => _data['ownGesturesPill'] != false;
+
+  /// Os 3 botões do sistema estão escondidos.
+  bool get buttonsHidden => _data['buttonsHidden'] == true;
+
   /// HyperOS (2/3) só libera os gestos para outro launcher com root.
   bool get hyperOs => (osVersion ?? '').toUpperCase().startsWith('OS');
   String get device => _data['device'] as String? ?? '';
@@ -195,6 +202,9 @@ abstract final class LauncherBridge {
 
   /// Com root: dá a permissão ao app, liga os gestos e reinicia o launcher da Xiaomi.
   static Future<bool> rootApplyGestures() => _bool('rootApplyGestures');
+
+  static Future<void> setOwnGestures(bool enabled, {bool? pill}) => _channel
+      .invokeMethod('setOwnGestures', {'enabled': enabled, 'pill': ?pill});
 
   static Future<void> setEnabled(bool enabled) =>
       _channel.invokeMethod('setEnabled', {'enabled': enabled});

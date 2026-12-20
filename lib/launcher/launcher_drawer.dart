@@ -137,10 +137,9 @@ class _LauncherDrawerState extends State<LauncherDrawer> {
     final showBar =
         !searching && config.alphabetBar && config.drawerSort == 'az';
     final index = showBar ? letterIndex(list, config) : const <String, int>{};
-    final bottom =
-        MediaQuery.viewInsetsOf(context).bottom +
-        MediaQuery.viewPaddingOf(context).bottom +
-        16;
+    // O teclado entra por _KeyboardInset: assim a gaveta não é reconstruída
+    // (nem a lista reordenada) a cada quadro da animação do teclado.
+    final bottom = MediaQuery.viewPaddingOf(context).bottom + 16;
     final textColor = Color(config.textColor);
 
     final content = searching && list.isEmpty
@@ -282,7 +281,7 @@ class _LauncherDrawerState extends State<LauncherDrawer> {
                   Row(
                     children: [
                       if (bar != null && left) bar,
-                      Expanded(child: content),
+                      Expanded(child: _KeyboardInset(child: content)),
                       if (bar != null && !left) bar,
                     ],
                   ),
@@ -405,5 +404,18 @@ class _AlphabetBar extends StatelessWidget {
         ),
       );
     },
+  );
+}
+
+/// Afasta o conteúdo do teclado; só este widget depende da altura dele.
+class _KeyboardInset extends StatelessWidget {
+  const _KeyboardInset({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: child,
   );
 }
