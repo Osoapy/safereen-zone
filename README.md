@@ -104,25 +104,35 @@ configurações restritas** e tente de novo.
 ### Gestos no Xiaomi / Redmi / POCO
 
 Quando outro launcher vira o padrão, o MIUI/HyperOS troca os gestos pelos 3
-botões. **Nenhum app consegue desfazer isso sozinho**: a chave que religa os
-gestos (`force_fsg_nav_bar`) exige a permissão `WRITE_SECURE_SETTINGS`, que só
-pode ser dada pelo computador, uma vez:
+botões.
 
-1. No celular: Sobre o telefone › toque 7× em "Versão do OS" › Opções do
-   desenvolvedor › ligue **Depuração USB** e **Depuração USB (Configurações de
-   segurança)**.
-2. Com o cabo no PC:
-   ```powershell
-   & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" shell pm grant com.safereenzone.safereen_hub android.permission.WRITE_SECURE_SETTINGS
-   ```
-3. No app: Launcher › **Gestos com este launcher** (liga). Se ainda aparecerem
-   botões: Configurações › Tela inicial › Navegação do sistema › Gestos.
+**HyperOS 2/3 (precisa de root).** Os gestos de início, voltar e recentes são
+feitos pelo launcher da Xiaomi (`com.miui.home`), que se desliga quando não é
+o padrão. A chave `force_fsg_nav_bar` só mostra a barrinha; os gestos não
+respondem. Sem root não há como contornar: mantenha os 3 botões ou a tela
+inicial da Xiaomi. Com root:
 
-Alternativa sem a permissão (liga os gestos direto, pode precisar repetir após
-atualizar o sistema):
+1. Root com Magisk, KernelSU ou APatch e **LSPosed** (Zygisk) instalado.
+2. Instale o módulo [HyperLauncher](https://github.com/drake-lol/HyperLauncher/releases)
+   e ative no LSPosed com **Launcher do sistema** e **Safereen Zone** marcados
+   no escopo. Reinicie.
+3. No app: Launcher › Gestos no Xiaomi › **Verificar root** › **Ligar gestos**
+   (dá a permissão ao app, liga a chave e reinicia o launcher da Xiaomi). A
+   partir daí o Safereen religa os gestos se o sistema desligar.
+
+Sem o módulo instalado, o app nunca liga a chave no HyperOS (a barra ficaria
+sem resposta). Para desfazer pelo PC:
 ```powershell
-& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" shell settings put global force_fsg_nav_bar 1
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" shell settings put global force_fsg_nav_bar 0
 ```
+
+**MIUI (sem HyperOS).** Basta a permissão `WRITE_SECURE_SETTINGS`, dada uma
+vez pelo computador (Depuração USB e "Depuração USB (Configurações de
+segurança)" ligadas):
+```powershell
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" shell pm grant com.safereenzone.safereen_hub android.permission.WRITE_SECURE_SETTINGS
+```
+Depois, no app: Launcher › **Gestos com este launcher**.
 
 ## Baixar
 

@@ -34,10 +34,28 @@ class LauncherStatus {
   bool get lockService => _data['lockService'] == true;
   bool get xiaomi => _data['xiaomi'] == true;
   bool get gesturesForced => _data['gesturesForced'] == true;
+
+  /// Escolha salva do usuário (o sistema pode desligar a chave sozinho).
+  bool get wantGestures => _data['wantGestures'] == true;
   bool get canWriteSecure => _data['canWriteSecure'] == true;
+  bool get suPresent => _data['suPresent'] == true;
+
+  /// HyperOS (2/3) só libera os gestos para outro launcher com root.
+  bool get hyperOs => (osVersion ?? '').toUpperCase().startsWith('OS');
   String get device => _data['device'] as String? ?? '';
   String? get osVersion => _data['osVersion'] as String?;
   String get package => _data['package'] as String? ?? '';
+}
+
+/// Resultado da verificação de root.
+class RootCheck {
+  const RootCheck(this._data);
+  final Map<String, dynamic> _data;
+
+  bool get granted => _data['granted'] == true;
+  bool get lsposed => _data['lsposed'] == true;
+  bool get hyperLauncher => _data['hyperLauncher'] == true;
+  bool get ready => granted && lsposed && hyperLauncher;
 }
 
 /// Canal com o lado nativo do launcher (`safereen/launcher`).
@@ -167,6 +185,16 @@ abstract final class LauncherBridge {
   static Future<bool> openSettings() => _bool('openSettings');
   static Future<bool> setForceGestures(bool enabled) =>
       _bool('setForceGestures', {'enabled': enabled});
+
+  static Future<bool> openUrl(String url) => _bool('openUrl', {'url': url});
+
+  /// Pede root (abre o aviso do Magisk/KernelSU) e verifica LSPosed e o módulo.
+  static Future<RootCheck> rootCheck() async => RootCheck(
+    await _channel.invokeMapMethod<String, dynamic>('rootCheck') ?? const {},
+  );
+
+  /// Com root: dá a permissão ao app, liga os gestos e reinicia o launcher da Xiaomi.
+  static Future<bool> rootApplyGestures() => _bool('rootApplyGestures');
 
   static Future<void> setEnabled(bool enabled) =>
       _channel.invokeMethod('setEnabled', {'enabled': enabled});

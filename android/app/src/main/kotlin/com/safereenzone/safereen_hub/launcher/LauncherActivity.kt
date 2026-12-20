@@ -4,9 +4,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.database.ContentObserver
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -25,6 +28,13 @@ class LauncherActivity : FlutterActivity() {
         override fun onReceive(context: Context, intent: Intent) {
             IconLoader.clear()
             channel?.emit("appsChanged")
+        }
+    }
+
+    // Xiaomi: se o sistema desligar os gestos, religa (quando o usuário pediu).
+    private val gestures = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            Handler(Looper.getMainLooper()).postDelayed({ Xiaomi.enforce(this@LauncherActivity) }, 400)
         }
     }
 
@@ -51,6 +61,13 @@ class LauncherActivity : FlutterActivity() {
             addDataScheme("package")
         }
         ContextCompat.registerReceiver(this, packages, filter, ContextCompat.RECEIVER_EXPORTED)
+        contentResolver.registerContentObserver(Xiaomi.uri(), false, gestures)
+        Xiaomi.enforce(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Xiaomi.enforce(this)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -66,6 +83,7 @@ class LauncherActivity : FlutterActivity() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(packages) }
+        contentResolver.unregisterContentObserver(gestures)
         channel?.dispose()
         channel = null
         super.onDestroy()

@@ -157,6 +157,8 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- Módulo LSPosed que libera os gestos do HyperOS para outro launcher -->
+        <package android:name="lol.drake.hyperlauncher" />
         <!-- Launcher: lista de apps, tela inicial padrão e pacotes de ícones -->
         <intent>
             <action android:name="android.intent.action.MAIN"/>

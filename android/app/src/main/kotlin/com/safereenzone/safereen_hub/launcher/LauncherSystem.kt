@@ -83,25 +83,66 @@ object LauncherState {
  */
 object Xiaomi {
     private const val KEY = "force_fsg_nav_bar"
+    private const val PREFS = "safereen_launcher"
+    private const val WANT = "wantGestures"
+
+    /** Quantas vezes o app religou os gestos (para não brigar sem fim com o sistema). */
+    private var restores = ArrayDeque<Long>()
 
     fun isXiaomi(): Boolean =
         listOf(Build.MANUFACTURER, Build.BRAND).any { it.lowercase() in setOf("xiaomi", "redmi", "poco") }
+
+    fun isForced(context: Context): Boolean =
+        Settings.Global.getInt(context.contentResolver, KEY, 0) == 1
+
+    fun canWrite(context: Context): Boolean =
+        context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
+
+    /** A escolha do usuário fica salva: o sistema pode desligar a chave sozinho. */
+    fun wantsGestures(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(WANT, false)
 
     fun info(context: Context): Map<String, Any?> = mapOf(
         "xiaomi" to isXiaomi(),
         "device" to "${Build.MANUFACTURER} ${Build.MODEL}",
         "sdk" to Build.VERSION.SDK_INT,
         "osVersion" to (property("ro.mi.os.version.name") ?: property("ro.miui.ui.version.name")),
-        "gesturesForced" to (Settings.Global.getInt(context.contentResolver, KEY, 0) == 1),
-        "canWriteSecure" to (context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED),
+        "gesturesForced" to isForced(context),
+        "wantGestures" to wantsGestures(context),
+        "canWriteSecure" to canWrite(context),
         "package" to context.packageName,
     )
 
-    fun setForced(context: Context, enabled: Boolean): Boolean = try {
+    fun setForced(context: Context, enabled: Boolean): Boolean {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(WANT, enabled).apply()
+        return write(context, enabled)
+    }
+
+    /**
+     * Religa os gestos se o usuário quer e o sistema desligou. Chamado ao
+     * abrir a tela inicial e quando a chave muda. Para de insistir se o
+     * sistema desligar mais de 5 vezes em 1 minuto.
+     */
+    fun enforce(context: Context) {
+        if (!isXiaomi() || !wantsGestures(context) || !canWrite(context) || isForced(context)) return
+        // HyperOS sem o módulo: a barra de gestos ficaria morta. Não liga.
+        if (isHyperOs() && !Root.moduleInstalled(context)) return
+        val now = System.currentTimeMillis()
+        while (restores.isNotEmpty() && now - restores.first() > 60_000) restores.removeFirst()
+        if (restores.size >= 5) return
+        restores.addLast(now)
+        write(context, true)
+    }
+
+    private fun write(context: Context, enabled: Boolean): Boolean = try {
         Settings.Global.putInt(context.contentResolver, KEY, if (enabled) 1 else 0)
     } catch (_: SecurityException) {
         false
     }
+
+    fun isHyperOs(): Boolean = property("ro.mi.os.version.name")?.uppercase()?.startsWith("OS") == true
+
+    fun uri(): android.net.Uri = Settings.Global.getUriFor(KEY)
 
     private fun property(name: String): String? = try {
         Class.forName("android.os.SystemProperties")
@@ -193,5 +234,76 @@ class LockService : AccessibilityService() {
         fun lock(): Boolean =
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
                 instance?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) == true
+    }
+}
+
+/**
+ * Root (Magisk/KernelSU/APatch). No HyperOS 2/3 o launcher da Xiaomi só faz
+ * os gestos quando é a tela inicial padrão; com root + LSPosed, o módulo
+ * HyperLauncher (lol.drake.hyperlauncher) libera os gestos para outro
+ * launcher. Aqui o app só verifica o ambiente e aplica os comandos.
+ */
+object Root {
+    private const val HYPER_LAUNCHER = "lol.drake.hyperlauncher"
+    private val suPaths = listOf(
+        "/system/bin/su", "/system/xbin/su", "/sbin/su", "/debug_ramdisk/su",
+        "/system/sbin/su", "/vendor/bin/su", "/su/bin/su",
+    )
+
+    fun moduleInstalled(context: Context): Boolean = try {
+        context.packageManager.getPackageInfo(HYPER_LAUNCHER, 0)
+        true
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
+    }
+
+    /** Só olha se existe o binário `su` (não abre o pedido de root). */
+    fun suPresent(): Boolean {
+        val dirs = (System.getenv("PATH") ?: "").split(':').map { "$it/su" }
+        return (suPaths + dirs).any { java.io.File(it).exists() }
+    }
+
+    /** Roda comandos como root. Abre o pedido do Magisk na primeira vez. */
+    fun run(vararg commands: String, timeoutSeconds: Long = 15): Pair<Int, String> {
+        val process = ProcessBuilder("su").redirectErrorStream(true).start()
+        process.outputStream.bufferedWriter().use { writer ->
+            for (command in commands) writer.write("$command\n")
+            writer.write("exit\n")
+        }
+        val finished = process.waitFor(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
+        if (!finished) {
+            process.destroy()
+            return -1 to "Tempo esgotado esperando o root"
+        }
+        return process.exitValue() to process.inputStream.bufferedReader().readText().trim()
+    }
+
+    fun check(): Map<String, Any> {
+        val result = runCatching {
+            run(
+                "id -u",
+                "[ -d /data/adb/lspd ] && echo LSPOSED",
+                "pm list packages $HYPER_LAUNCHER",
+            )
+        }.getOrElse { -1 to (it.message ?: "") }
+        val lines = result.second.lines().map { it.trim() }
+        return mapOf(
+            "granted" to (lines.firstOrNull() == "0"),
+            "lsposed" to lines.contains("LSPOSED"),
+            "hyperLauncher" to lines.any { it == "package:$HYPER_LAUNCHER" },
+            "output" to result.second.take(300),
+        )
+    }
+
+    /** Dá WRITE_SECURE_SETTINGS ao app, liga os gestos e reinicia o launcher do sistema. */
+    fun applyGestures(context: Context): Boolean {
+        context.getSharedPreferences("safereen_launcher", Context.MODE_PRIVATE)
+            .edit().putBoolean("wantGestures", true).apply()
+        val (code, _) = run(
+            "pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS",
+            "settings put global force_fsg_nav_bar 1",
+            "am force-stop com.miui.home",
+        )
+        return code == 0
     }
 }

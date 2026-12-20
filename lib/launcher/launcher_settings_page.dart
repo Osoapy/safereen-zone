@@ -24,6 +24,8 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
     with WidgetsBindingObserver {
   LauncherConfig? _config;
   LauncherStatus? _status;
+  RootCheck? _root;
+  bool _checkingRoot = false;
   List<AppEntry> _apps = const [];
   List<({String package, String label})> _packs = const [];
   bool _busy = false;
@@ -253,9 +255,13 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
   List<Widget> _xiaomi() {
     final status = _status;
     if (status == null || !status.xiaomi) return const [];
+    final root = _root;
     final grant =
         'adb shell pm grant ${status.package} android.permission.WRITE_SECURE_SETTINGS';
     const direct = 'adb shell settings put global force_fsg_nav_bar 1';
+    // No HyperOS, ligar a chave sem o módulo deixa a barra de gestos morta.
+    final canToggle =
+        status.canWriteSecure && (!status.hyperOs || (root?.ready ?? false));
     return [
       const _Title('Gestos no Xiaomi / Redmi'),
       _Card(
@@ -267,19 +273,30 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
             style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
           ),
           const SizedBox(height: 6),
-          const Text(
-            'Nenhum app consegue religar os gestos sozinho: o Android exige '
-            'uma permissão que só pode ser dada uma vez pelo computador (ADB). '
-            'Depois disso, este botão mantém os gestos ligados.',
-            style: TextStyle(color: AppColors.muted),
+          Text(
+            status.hyperOs
+                ? 'No HyperOS os gestos são feitos pelo launcher da Xiaomi, que '
+                      'desliga quando não é o padrão. Sem root, a barra até aparece, '
+                      'mas não responde. Com root + LSPosed, o módulo HyperLauncher '
+                      'libera os gestos para o Safereen.'
+                : 'O Android exige uma permissão que só pode ser dada pelo '
+                      'computador (ADB) ou com root. Depois disso, este botão '
+                      'mantém os gestos ligados.',
+            style: const TextStyle(color: AppColors.muted),
           ),
+          if (status.hyperOs) ...[
+            const SizedBox(height: 12),
+            ..._rootSteps(status, root),
+          ],
           const SizedBox(height: 12),
-          if (status.canWriteSecure)
+          if (canToggle)
             _SwitchTile(
               icon: Icons.swipe_up_rounded,
               title: 'Gestos com este launcher',
-              subtitle: 'Liga a navegação por gestos do sistema.',
-              value: status.gesturesForced,
+              subtitle: status.wantGestures && !status.gesturesForced
+                  ? 'O sistema desligou os gestos; o launcher religa ao voltar para a tela inicial.'
+                  : 'Fica salvo: se o sistema desligar, o launcher religa.',
+              value: status.wantGestures,
               onChanged: (value) async {
                 if (!await LauncherBridge.setForceGestures(value)) {
                   _snack('O sistema recusou a mudança.');
@@ -287,7 +304,7 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
                 await _refreshStatus();
               },
             )
-          else ...[
+          else if (!status.hyperOs) ...[
             const Text(
               '1. No celular: Configurações › Sobre o telefone › toque 7 vezes em '
               '"Versão do MIUI/OS" › Configurações adicionais › Opções do '
@@ -306,11 +323,6 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
             _Command(text: direct, onCopied: () => _snack('Comando copiado.')),
           ],
           const SizedBox(height: 8),
-          const Text(
-            'Depois, se ainda aparecerem botões: Configurações › Tela inicial › '
-            'Navegação do sistema › Gestos.',
-            style: TextStyle(color: AppColors.muted),
-          ),
           TextButton.icon(
             onPressed: LauncherBridge.openSettings,
             icon: const Icon(Icons.settings_rounded),
@@ -319,6 +331,107 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
         ],
       ),
     ];
+  }
+
+  static const _hyperLauncherUrl =
+      'https://github.com/drake-lol/HyperLauncher/releases';
+
+  List<Widget> _rootSteps(LauncherStatus status, RootCheck? root) {
+    Widget step(bool? ok, String text) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            ok == null
+                ? Icons.radio_button_unchecked_rounded
+                : ok
+                ? Icons.check_circle_rounded
+                : Icons.cancel_rounded,
+            size: 20,
+            color: ok == null
+                ? AppColors.muted
+                : ok
+                ? Colors.green
+                : Colors.redAccent,
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: Text(text)),
+        ],
+      ),
+    );
+
+    return [
+      const Text('Com root', style: TextStyle(fontWeight: FontWeight.w700)),
+      step(
+        root?.granted ?? (status.suPresent ? null : false),
+        'Root (Magisk, KernelSU ou APatch) liberado para o Safereen',
+      ),
+      step(root?.lsposed, 'LSPosed instalado (módulo Zygisk/KernelSU)'),
+      step(
+        root?.hyperLauncher,
+        'Módulo HyperLauncher instalado e ativo no LSPosed, com '
+        '"Launcher do sistema" e "Safereen Zone" marcados no escopo',
+      ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          FilledButton.tonalIcon(
+            onPressed: _checkingRoot ? null : _checkRoot,
+            icon: _checkingRoot
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.verified_user_rounded),
+            label: const Text('Verificar root'),
+          ),
+          if (root != null && root.granted && !root.hyperLauncher)
+            OutlinedButton.icon(
+              onPressed: () => LauncherBridge.openUrl(_hyperLauncherUrl),
+              icon: const Icon(Icons.download_rounded),
+              label: const Text('Baixar HyperLauncher'),
+            ),
+          if (root?.ready ?? false)
+            FilledButton.icon(
+              onPressed: () async {
+                final ok = await LauncherBridge.rootApplyGestures();
+                _snack(
+                  ok
+                      ? 'Gestos ligados. Se não responderem, reinicie o celular.'
+                      : 'O root recusou o comando.',
+                );
+                await _refreshStatus();
+              },
+              icon: const Icon(Icons.swipe_up_rounded),
+              label: const Text('Ligar gestos'),
+            ),
+        ],
+      ),
+      if (!status.suPresent && root == null)
+        const Padding(
+          padding: EdgeInsets.only(top: 6),
+          child: Text(
+            'Este celular não tem root. Sem ele, mantenha os 3 botões ou use '
+            'a tela inicial da Xiaomi.',
+            style: TextStyle(color: AppColors.muted),
+          ),
+        ),
+    ];
+  }
+
+  Future<void> _checkRoot() async {
+    setState(() => _checkingRoot = true);
+    final result = await LauncherBridge.rootCheck();
+    if (!mounted) return;
+    setState(() {
+      _root = result;
+      _checkingRoot = false;
+    });
+    if (!result.granted) _snack('Root não liberado (ou não existe).');
   }
 
   // Personalização

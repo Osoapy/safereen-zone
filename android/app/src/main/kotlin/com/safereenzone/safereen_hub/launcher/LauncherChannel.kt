@@ -125,6 +125,7 @@ class LauncherChannel(
                         "enabled" to LauncherState.isEnabled(activity),
                         "isDefault" to LauncherState.isDefault(activity),
                         "lockService" to (LockService.instance != null),
+                        "suPresent" to Root.suPresent(),
                     ) + Xiaomi.info(activity),
                 )
                 "setEnabled" -> {
@@ -146,6 +147,11 @@ class LauncherChannel(
                     Xiaomi.setForced(activity, call.argument<Boolean>("enabled") ?: true),
                 )
                 "openSettings" -> result.success(start(Intent(Settings.ACTION_SETTINGS)))
+                "openUrl" -> result.success(
+                    start(Intent(Intent.ACTION_VIEW, Uri.parse(call.argument<String>("url")))),
+                )
+                "rootCheck" -> background(result) { Root.check() }
+                "rootApplyGestures" -> background(result) { Root.applyGestures(activity) }
                 "setWallpaper" -> background(result) {
                     Wallpapers.set(
                         activity,
