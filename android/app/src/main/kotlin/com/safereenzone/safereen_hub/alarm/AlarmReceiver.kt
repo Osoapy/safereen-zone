@@ -20,6 +20,11 @@ class AlarmReceiver : BroadcastReceiver() {
         when (intent.action) {
             ACTION_FIRE -> fire(context, intent.getIntExtra(EXTRA_ID, 0))
             ACTION_FALLBACK_DISMISS -> AlarmFallback.cancel(context)
+            ACTION_UPCOMING -> AlarmUpcoming.onDue(context, intent.getIntExtra(EXTRA_ID, 0))
+            ACTION_SKIP -> {
+                AlarmUpcoming.skip(context, intent.getIntExtra(EXTRA_ID, 0))
+                AlarmUpcoming.listener?.invoke()
+            }
             ACTION_FALLBACK_SNOOZE -> {
                 val id = intent.getIntExtra(EXTRA_ID, 0)
                 AlarmScheduler.schedule(
@@ -38,6 +43,7 @@ class AlarmReceiver : BroadcastReceiver() {
 
     private fun fire(context: Context, id: Int) {
         val alarm = AlarmStore.get(context, id) ?: return
+        AlarmUpcoming.cancelNotification(context, id)
 
         if (alarm.weekly) {
             AlarmScheduler.schedule(context, alarm.copy(triggerAt = AlarmScheduler.nextWeekly(alarm.triggerAt)))
@@ -63,6 +69,8 @@ class AlarmReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_FIRE = "com.safereenzone.safereen_hub.ALARM_FIRE"
+        const val ACTION_UPCOMING = "com.safereenzone.safereen_hub.ALARM_UPCOMING"
+        const val ACTION_SKIP = "com.safereenzone.safereen_hub.ALARM_SKIP"
         const val ACTION_FALLBACK_DISMISS = "com.safereenzone.safereen_hub.ALARM_FALLBACK_DISMISS"
         const val ACTION_FALLBACK_SNOOZE = "com.safereenzone.safereen_hub.ALARM_FALLBACK_SNOOZE"
         const val EXTRA_ID = "alarm_id"

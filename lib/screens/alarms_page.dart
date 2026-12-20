@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../services/alarm_service.dart';
 import '../services/user_preferences.dart';
 import '../theme/app_colors.dart';
+import '../widgets/upcoming_alarm_banner.dart';
 
 class AlarmsPage extends StatefulWidget {
   const AlarmsPage({super.key});
@@ -632,6 +633,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
               ),
             ),
           ),
+        const UpcomingAlarmBanner(padding: EdgeInsets.fromLTRB(22, 0, 22, 12)),
         Expanded(
           child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: _alarms.orderBy('scheduledAt').snapshots(),

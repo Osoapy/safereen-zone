@@ -16,8 +16,13 @@ class AlarmChannel(
     messenger: BinaryMessenger,
 ) : MethodChannel.MethodCallHandler {
 
+    private val channel = MethodChannel(messenger, CHANNEL)
+
     init {
-        MethodChannel(messenger, CHANNEL).setMethodCallHandler(this)
+        channel.setMethodCallHandler(this)
+        AlarmUpcoming.listener = {
+            activity.runOnUiThread { channel.invokeMethod("skipsChanged", null) }
+        }
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -103,6 +108,17 @@ class AlarmChannel(
                 }
                 "clearCustomSound" -> {
                     AlarmSound.clearCustom(activity)
+                    result.success(null)
+                }
+                "upcoming" -> result.success(
+                    AlarmUpcoming.next(activity)?.let {
+                        mapOf("id" to it.id, "title" to it.title, "triggerAt" to it.triggerAt)
+                    },
+                )
+                "skipNext" -> result.success(AlarmUpcoming.skip(activity, call.argument<Int>("id")!!))
+                "pendingSkips" -> result.success(AlarmUpcoming.pendingSkips(activity))
+                "clearSkip" -> {
+                    AlarmUpcoming.clearSkip(activity, call.argument<Int>("id")!!)
                     result.success(null)
                 }
                 "getRinging" -> result.success(

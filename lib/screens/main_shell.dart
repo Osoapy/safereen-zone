@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../widgets/brand_mark.dart';
 import '../widgets/update_dialog.dart';
+import '../widgets/upcoming_alarm_banner.dart';
+import '../services/alarm_upcoming.dart';
 import '../flashcards/flashcard_repository.dart';
 import '../flashcards/flashcards_page.dart';
 import '../rpg/rpg_home_page.dart';
@@ -73,6 +75,8 @@ class _MainShellState extends State<MainShell> {
     if (uid == null || kIsWeb) return;
     try {
       await AlarmService.setMasterSound(RpgAccess.isMaster(user));
+      // Antes de reagendar: registra os alarmes pulados pela notificação.
+      await AlarmUpcoming.reconcile();
       final alarms = await FirebaseFirestore.instance
           .collection('users')
           .doc(uid)
@@ -198,6 +202,15 @@ class _MainShellState extends State<MainShell> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          UpcomingAlarmBanner(
+                            padding: const EdgeInsets.only(bottom: 16),
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const AlarmsPage(),
+                              ),
+                            ),
+                          ),
                           Text(
                             'Olá, $greetingName!',
                             style: const TextStyle(

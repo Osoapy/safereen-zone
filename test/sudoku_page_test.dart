@@ -33,7 +33,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Ver solução'));
     await tester.pumpAndSettle();
-    expect(find.text('Solução revelada (não conta no placar).'), findsOneWidget);
+    expect(
+      find.text('Solução revelada (não conta no placar).'),
+      findsOneWidget,
+    );
 
     await tester.drag(find.byType(ListView), const Offset(0, 500));
     await tester.pumpAndSettle();
@@ -49,6 +52,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.drag(find.byType(ListView), const Offset(0, -500));
     await tester.pumpAndSettle();
-    expect(find.text('Solução revelada (não conta no placar).'), findsOneWidget);
+    expect(
+      find.text('Solução revelada (não conta no placar).'),
+      findsOneWidget,
+    );
   });
 }

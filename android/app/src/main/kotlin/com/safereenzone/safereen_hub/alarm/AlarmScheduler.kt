@@ -19,7 +19,17 @@ object AlarmScheduler {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             alarmManager(context).canScheduleExactAlarms()
 
-    fun schedule(context: Context, alarm: StoredAlarm) {
+    fun schedule(context: Context, requested: StoredAlarm) {
+        var alarm = requested
+        // Ocorrência pulada pelo botão "Desativar" e ainda não registrada na
+        // conta: não volta a ser agendada.
+        if (AlarmUpcoming.skippedAt(context, alarm.id) == alarm.triggerAt) {
+            if (!alarm.weekly) {
+                cancel(context, alarm.id)
+                return
+            }
+            alarm = alarm.copy(triggerAt = nextWeekly(alarm.triggerAt))
+        }
         val showIntent = PendingIntent.getActivity(
             context,
             alarm.id,
@@ -32,11 +42,13 @@ object AlarmScheduler {
             firePendingIntent(context, alarm.id),
         )
         AlarmStore.save(context, alarm)
+        AlarmUpcoming.plan(context, alarm)
     }
 
     fun cancel(context: Context, id: Int) {
         alarmManager(context).cancel(firePendingIntent(context, id))
         AlarmStore.remove(context, id)
+        AlarmUpcoming.unplan(context, id)
     }
 
     /** Chamado no boot, ao atualizar o app ou mudar hora/fuso. */
