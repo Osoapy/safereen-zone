@@ -15,48 +15,10 @@ class SafereenApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: AppColors.orange,
-      brightness: Brightness.light,
-      surface: AppColors.cream,
-    );
-
     return MaterialApp(
       title: 'Safereen Zone',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: colorScheme,
-        scaffoldBackgroundColor: AppColors.cream,
-        textTheme: GoogleFonts.fredokaTextTheme(),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: Colors.white.withValues(alpha: .78),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(18),
-            borderSide: BorderSide.none,
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(18),
-            borderSide: const BorderSide(color: AppColors.sand),
-          ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 18,
-            vertical: 17,
-          ),
-        ),
-        // Voltar arrastando só volta, sem mostrar a tela anterior encolhida.
-        pageTransitionsTheme: const PageTransitionsTheme(
-          builders: {TargetPlatform.android: ZoomPageTransitionsBuilder()},
-        ),
-        hoverColor: AppColors.purple.withValues(alpha: .08),
-        focusColor: AppColors.purple.withValues(alpha: .12),
-        listTileTheme: ListTileThemeData(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-          ),
-        ),
-      ),
+      theme: safereenTheme(),
       home: _home(),
     );
   }
@@ -77,4 +39,41 @@ class SafereenApp extends StatelessWidget {
       },
     );
   }
+}
+
+/// Tema do app (também usado pelas telas de configuração do launcher).
+ThemeData safereenTheme() {
+  final colorScheme = ColorScheme.fromSeed(
+    seedColor: AppColors.orange,
+    brightness: Brightness.light,
+    surface: AppColors.cream,
+  );
+  return ThemeData(
+    useMaterial3: true,
+    colorScheme: colorScheme,
+    scaffoldBackgroundColor: AppColors.cream,
+    textTheme: GoogleFonts.fredokaTextTheme(),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: Colors.white.withValues(alpha: .78),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(18),
+        borderSide: BorderSide.none,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(18),
+        borderSide: const BorderSide(color: AppColors.sand),
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 17),
+    ),
+    // Voltar arrastando só volta, sem mostrar a tela anterior encolhida.
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {TargetPlatform.android: ZoomPageTransitionsBuilder()},
+    ),
+    hoverColor: AppColors.purple.withValues(alpha: .08),
+    focusColor: AppColors.purple.withValues(alpha: .12),
+    listTileTheme: ListTileThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+    ),
+  );
 }

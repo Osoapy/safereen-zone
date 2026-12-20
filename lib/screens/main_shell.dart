@@ -8,6 +8,8 @@ import '../widgets/brand_mark.dart';
 import '../widgets/update_dialog.dart';
 import '../widgets/upcoming_alarm_banner.dart';
 import '../services/alarm_upcoming.dart';
+import '../launcher/launcher_bridge.dart';
+import '../launcher/launcher_settings_page.dart';
 import '../flashcards/flashcard_repository.dart';
 import '../flashcards/flashcards_page.dart';
 import '../rpg/rpg_home_page.dart';
@@ -407,6 +409,28 @@ class _MainShellState extends State<MainShell> {
                                           MaterialPageRoute(
                                             builder: (_) =>
                                                 const ExpensesPage(),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  if (LauncherBridge.isSupported &&
+                                      UserPreferences.value(
+                                        settings,
+                                        'showLauncher',
+                                      ))
+                                    (
+                                      key:
+                                          'launcher tela inicial home relógio papel de parede ícones',
+                                      card: _AppCard(
+                                        title: 'Launcher',
+                                        description:
+                                            'Tela inicial com relógio, favoritos e busca.',
+                                        icon: Icons.home_rounded,
+                                        onTap: () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                const LauncherSettingsPage(),
                                           ),
                                         ),
                                       ),

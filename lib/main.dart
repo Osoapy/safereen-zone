@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'app.dart';
 import 'firebase_config.dart';
+import 'launcher/launcher_home.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,4 +23,11 @@ Future<void> main() async {
   }
 
   runApp(SafereenApp(firebaseError: firebaseError));
+}
+
+/// Ponto de entrada da tela inicial (LauncherActivity). Não usa Firebase.
+@pragma('vm:entry-point')
+void launcherMain() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const LauncherApp());
 }

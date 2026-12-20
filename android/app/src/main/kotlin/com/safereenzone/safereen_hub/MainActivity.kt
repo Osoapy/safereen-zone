@@ -4,6 +4,7 @@ import com.safereenzone.safereen_hub.alarm.AlarmBus
 import com.safereenzone.safereen_hub.alarm.AlarmChannel
 import com.safereenzone.safereen_hub.alarm.AlarmRingingService
 import com.safereenzone.safereen_hub.alarm.AlarmActivity
+import com.safereenzone.safereen_hub.launcher.LauncherChannel
 import com.safereenzone.safereen_hub.update.UpdateChannel
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -14,6 +15,15 @@ class MainActivity : FlutterActivity() {
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         UpdateChannel(this, messenger)
         AlarmChannel(this, messenger)
+        launcher = LauncherChannel(this, messenger)
+    }
+
+    private var launcher: LauncherChannel? = null
+
+    override fun onDestroy() {
+        launcher?.dispose()
+        launcher = null
+        super.onDestroy()
     }
 
     override fun onResume() {

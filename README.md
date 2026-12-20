@@ -49,6 +49,81 @@ mídia zerado e no Não Perturbe em "somente alarmes". Para quando você dispens
 4. No Android 14+, se a tela cheia não abrir, toque em **Permitir tela cheia**
    na tela de Alarmes.
 
+**Alarme próximo**: 2 horas antes de tocar aparece uma notificação silenciosa
+com contagem regressiva e o botão **Desativar** (pula só esta vez: alarme
+único desliga, alarme que repete vai para a próxima). Dentro do app, uma faixa
+laranja "Alarme em X min" aparece na tela inicial e na tela de Alarmes, com o
+mesmo botão.
+
+## Safereen Launcher (tela inicial)
+
+O app traz uma tela inicial própria (card **Launcher**, só no Android):
+relógio, favoritos e, deslizando para cima, a gaveta com busca e barra A–Z.
+Segurar o dedo na tela inicial abre as configurações.
+
+**Ativar**: Launcher › ligue **Usar como tela inicial** › **Definir como tela
+inicial padrão** › escolha "Safereen Launcher" e "Sempre". Para voltar ao da
+Xiaomi, desligue a chave (ou Configurações › Apps › Apps padrão › Tela inicial).
+
+**O que dá para personalizar**
+- Estilos prontos: Clássico, Minimalista, Centralizado, Grade e Monocromático.
+- Favoritos: adicionar, tirar, renomear e reordenar; com ou sem ícone;
+  tamanho, peso e espaçamento do texto; alinhamento (esquerda, centro,
+  direita) e posição (em cima, meio, embaixo).
+- Relógio: digital, empilhado, analógico ou nenhum; tamanho, peso, 24 h,
+  segundos; data curta ou longa; próximo alarme (de qualquer app) e bateria.
+- Texto: fonte (padrão, condensada, serifada, mono, Fredoka), cor, sombra e
+  maiúsculas.
+- Fundo: papel de parede (com escurecimento) ou cor sólida; escurecer ao abrir
+  a gaveta; esconder a barra de status; **papel de parede separado para a tela
+  inicial e para a tela de bloqueio**.
+- Ícones: pacotes de ícones da Play Store (formato Nova/ADW), formato
+  (sistema, círculo, squircle, arredondado, quadrado), tamanho e ícones
+  monocromáticos (temáticos do Android 13+) com cor do desenho e do fundo.
+- Gaveta: lista ou grade (3–6 colunas), ícones, tamanho do texto, ordem A–Z
+  ou mais usados, linha de mais usados, barra A–Z (esquerda/direita), teclado
+  automático, Enter abre o primeiro resultado, apps ocultos na busca. A busca
+  ignora acentos e acha por iniciais ("yt" → YouTube); sem resultado, oferece
+  buscar na web ou na Play Store.
+- Gestos: deslizar para baixo (busca, notificações ou nada), toque duplo
+  (bloquear tela ou abrir app), deslizar para os lados (abrir app), tocar no
+  relógio (alarmes ou app) e na data (agenda).
+- Apps: renomear, ocultar, favoritar, informações e desinstalar (segure o app).
+- Backup: copiar/colar a configuração (texto) e voltar ao visual padrão.
+
+A configuração fica só no aparelho (trocar de celular = use o Backup).
+
+**Tela de bloqueio**: nenhum launcher troca o relógio ou os atalhos da tela de
+bloqueio (são do MIUI/HyperOS); o que muda por tela é o papel de parede.
+
+**Bloquear com toque duplo**: precisa ligar *Safereen Launcher: bloquear tela*
+em Configurações › Acessibilidade. Como o APK não vem da Play Store, o Android
+13+ pode deixar a opção cinza: Informações do app › ⋮ › **Permitir
+configurações restritas** e tente de novo.
+
+### Gestos no Xiaomi / Redmi / POCO
+
+Quando outro launcher vira o padrão, o MIUI/HyperOS troca os gestos pelos 3
+botões. **Nenhum app consegue desfazer isso sozinho**: a chave que religa os
+gestos (`force_fsg_nav_bar`) exige a permissão `WRITE_SECURE_SETTINGS`, que só
+pode ser dada pelo computador, uma vez:
+
+1. No celular: Sobre o telefone › toque 7× em "Versão do OS" › Opções do
+   desenvolvedor › ligue **Depuração USB** e **Depuração USB (Configurações de
+   segurança)**.
+2. Com o cabo no PC:
+   ```powershell
+   & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" shell pm grant com.safereenzone.safereen_hub android.permission.WRITE_SECURE_SETTINGS
+   ```
+3. No app: Launcher › **Gestos com este launcher** (liga). Se ainda aparecerem
+   botões: Configurações › Tela inicial › Navegação do sistema › Gestos.
+
+Alternativa sem a permissão (liga os gestos direto, pode precisar repetir após
+atualizar o sistema):
+```powershell
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" shell settings put global force_fsg_nav_bar 1
+```
+
 ## Baixar
 
 Cada versão em **Releases** traz:

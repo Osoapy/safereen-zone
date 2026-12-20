@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../launcher/launcher_bridge.dart';
 import '../rpg/rpg_models.dart';
 import '../services/update_service.dart';
 import '../services/user_preferences.dart';
@@ -90,6 +91,14 @@ class SettingsPage extends StatelessWidget {
                   onChanged: (value) =>
                       UserPreferences.set('showExpenses', value),
                 ),
+                if (LauncherBridge.isSupported)
+                  _SettingSwitch(
+                    icon: Icons.home_rounded,
+                    title: 'Launcher',
+                    value: UserPreferences.value(data, 'showLauncher'),
+                    onChanged: (value) =>
+                        UserPreferences.set('showLauncher', value),
+                  ),
                 if (RpgAccess.isMaster(FirebaseAuth.instance.currentUser))
                   _SettingSwitch(
                     icon: Icons.auto_stories_rounded,
