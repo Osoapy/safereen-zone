@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../theme/app_colors.dart';
-import '../widgets/keyboard_tile.dart';
+import '../widgets/bank_mode_tile.dart';
 import 'launcher_bridge.dart';
 import 'launcher_config.dart';
 import 'launcher_widgets.dart';
@@ -254,8 +254,8 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
           },
         ),
       if (status.enabled) ..._ownGestures(status),
-      const _Title('Teclado'),
-      const KeyboardTile(),
+      const _Title('Banco'),
+      _Card(children: [BankModeTile(onChanged: _refreshStatus)]),
     ];
   }
 

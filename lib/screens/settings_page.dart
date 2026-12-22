@@ -7,7 +7,6 @@ import '../rpg/rpg_models.dart';
 import '../services/update_service.dart';
 import '../services/user_preferences.dart';
 import '../theme/app_colors.dart';
-import '../widgets/keyboard_tile.dart';
 import '../widgets/update_dialog.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -100,6 +99,14 @@ class SettingsPage extends StatelessWidget {
                     onChanged: (value) =>
                         UserPreferences.set('showLauncher', value),
                   ),
+                if (LauncherBridge.isSupported)
+                  _SettingSwitch(
+                    icon: Icons.keyboard_rounded,
+                    title: 'Teclado',
+                    value: UserPreferences.value(data, 'showKeyboard'),
+                    onChanged: (value) =>
+                        UserPreferences.set('showKeyboard', value),
+                  ),
                 if (RpgAccess.isMaster(FirebaseAuth.instance.currentUser))
                   _SettingSwitch(
                     icon: Icons.auto_stories_rounded,
@@ -129,12 +136,6 @@ class SettingsPage extends StatelessWidget {
                   onChanged: (value) =>
                       UserPreferences.set('confirmDelete', value),
                 ),
-                if (LauncherBridge.isSupported) ...[
-                  const SizedBox(height: 26),
-                  const _SectionTitle('Teclado'),
-                  const SizedBox(height: 8),
-                  const KeyboardTile(),
-                ],
                 if (UpdateService.isSupported) ...[
                   const SizedBox(height: 26),
                   const _SectionTitle('Sobre o app'),

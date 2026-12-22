@@ -160,5 +160,6 @@ object AlarmFallback {
 class AlarmBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         AlarmScheduler.rescheduleAll(context)
+        com.safereenzone.safereen_hub.launcher.BankMode.refresh(context)
     }
 }

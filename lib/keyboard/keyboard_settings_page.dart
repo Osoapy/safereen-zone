@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import 'keyboard_bridge.dart';
 
-/// Configurações do Teclado Safereen. Abre pelo app (Configurações) ou pela
-/// engrenagem do próprio teclado ([standalone]).
+/// App do Teclado Safereen. Abre pelo card na tela inicial ou segurando a
+/// engrenagem (ou a vírgula) no próprio teclado ([standalone]).
 class KeyboardSettingsPage extends StatefulWidget {
   const KeyboardSettingsPage({super.key, this.standalone = false});
 
@@ -51,6 +51,49 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
       _prefs = prefs;
       _status = status;
     });
+  }
+
+  Future<void> _editGiphyKey() async {
+    final controller = TextEditingController(text: _prefs?.giphyKey);
+    final value = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Chave do GIPHY'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Crie uma conta grátis no GIPHY Developers, toque em "Create an '
+              'API Key", escolha "API" e cole a chave aqui.',
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: controller,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(labelText: 'Chave da API'),
+            ),
+            TextButton.icon(
+              onPressed: KeyboardBridge.openGiphy,
+              icon: const Icon(Icons.open_in_new_rounded),
+              label: const Text('Abrir o GIPHY Developers'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Salvar'),
+          ),
+        ],
+      ),
+    );
+    if (value != null) await _set('giphyKey', value);
   }
 
   Future<void> _set(String key, Object value) async {
@@ -152,6 +195,15 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
                       value: prefs.sound,
                       onChanged: (v) => _set('sound', v),
                     ),
+                    SwitchListTile(
+                      secondary: const Icon(
+                        Icons.zoom_in_rounded,
+                        color: AppColors.purple,
+                      ),
+                      title: const Text('Ampliar a letra tocada'),
+                      value: prefs.keyPreview,
+                      onChanged: (v) => _set('keyPreview', v),
+                    ),
                   ],
                 ),
                 const _Section('Digitação'),
@@ -189,7 +241,58 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
                       value: prefs.numberHints,
                       onChanged: (v) => _set('numberHints', v),
                     ),
+                    SwitchListTile(
+                      secondary: const Icon(
+                        Icons.alternate_email_rounded,
+                        color: AppColors.purple,
+                      ),
+                      title: const Text('Símbolos nas outras letras'),
+                      subtitle: const Text('Segure a letra para digitar.'),
+                      value: prefs.symbolHints,
+                      onChanged: (v) => _set('symbolHints', v),
+                    ),
+                    if (prefs.language == 'pt')
+                      SwitchListTile(
+                        secondary: const Icon(
+                          Icons.keyboard_alt_outlined,
+                          color: AppColors.purple,
+                        ),
+                        title: const Text('Tecla Ç'),
+                        subtitle: const Text(
+                          'Desligada, o ç sai ao segurar o C.',
+                        ),
+                        value: prefs.cedillaKey,
+                        onChanged: (v) => _set('cedillaKey', v),
+                      ),
                   ],
+                ),
+                const _Section('GIFs'),
+                _Card(
+                  children: [
+                    ListTile(
+                      leading: Icon(
+                        prefs.gifsReady
+                            ? Icons.check_circle_rounded
+                            : Icons.gif_box_rounded,
+                        color: prefs.gifsReady
+                            ? AppColors.green
+                            : AppColors.purple,
+                      ),
+                      title: const Text('Busca de GIFs'),
+                      subtitle: Text(
+                        prefs.gifsReady
+                            ? 'Pronta. Powered by GIPHY.'
+                            : 'Falta a chave grátis do GIPHY.',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: _editGiphyKey,
+                    ),
+                  ],
+                ),
+                const _Note(
+                  'O teclado só usa a internet na aba de GIFs, e só o texto '
+                  'da busca é enviado ao GIPHY. O que você digita nos apps '
+                  'não sai do celular.',
                 ),
                 const _Section('Sistema'),
                 _Card(

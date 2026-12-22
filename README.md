@@ -126,6 +126,24 @@ Para os 3 botões sumirem, dê uma vez pelo PC a permissão
   recentes e toque no cadeado.
 - Desligando os gestos (ou o serviço), os 3 botões voltam.
 
+### Modo banco
+
+Apps de banco costumam recusar o acesso quando há um serviço de acessibilidade
+ligado, porque golpes usam essa mesma permissão. O **Modo banco** desliga de
+verdade o serviço do Safereen (os gestos param e os 3 botões voltam) e religa
+depois. Fica na notificação fixa, no menu da tela inicial do app e em
+Launcher › Banco. Sem a permissão `WRITE_SECURE_SETTINGS`, religar abre as
+configurações de acessibilidade. Se o banco ainda reclamar, tire também a
+permissão "Sobrepor a outros apps".
+
+### Teclado
+
+Card **Teclado** (segurar a vírgula ou a engrenagem do teclado também abre).
+Português, inglês e espanhol, emojis, GIFs, acentos ao segurar, vibração e som.
+Os GIFs vêm do GIPHY e precisam de uma chave grátis (developers.giphy.com),
+colada em Teclado › GIFs ou no secret opcional `GIPHY_API_KEY`, que vale para
+todos os usuários do APK.
+
 ### Gestos no Xiaomi / Redmi / POCO
 
 Quando outro launcher vira o padrão, o MIUI/HyperOS troca os gestos pelos 3

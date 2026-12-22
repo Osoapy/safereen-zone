@@ -70,6 +70,7 @@ class LauncherActivity : FlutterActivity() {
         super.onResume()
         Xiaomi.enforce(this)
         LockService.ensure(this)
+        BankMode.refresh(this)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

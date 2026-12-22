@@ -42,6 +42,8 @@ class LauncherStatus {
 
   /// Gestos próprios do Safereen (faixas nas bordas).
   bool get ownGestures => _data['ownGestures'] == true;
+  bool get bankMode => _data['bankMode'] == true;
+  bool get bankNotification => _data['bankNotification'] != false;
   bool get ownGesturesPill => _data['ownGesturesPill'] != false;
 
   /// Os 3 botões do sistema estão escondidos.
@@ -202,6 +204,15 @@ abstract final class LauncherBridge {
 
   /// Com root: dá a permissão ao app, liga os gestos e reinicia o launcher da Xiaomi.
   static Future<bool> rootApplyGestures() => _bool('rootApplyGestures');
+
+  /// Desliga (ou religa) o serviço de acessibilidade. Devolve false quando
+  /// falta o usuário religar nas Configurações do Android.
+  static Future<bool> setBankMode(bool enabled) async =>
+      await _channel.invokeMethod<bool>('setBankMode', {'enabled': enabled}) ??
+      false;
+
+  static Future<void> setBankNotification(bool enabled) =>
+      _channel.invokeMethod('setBankNotification', {'enabled': enabled});
 
   static Future<void> setOwnGestures(bool enabled, {bool? pill}) => _channel
       .invokeMethod('setOwnGestures', {'enabled': enabled, 'pill': ?pill});

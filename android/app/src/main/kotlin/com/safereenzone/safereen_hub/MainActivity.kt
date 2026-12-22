@@ -5,6 +5,7 @@ import com.safereenzone.safereen_hub.alarm.AlarmChannel
 import com.safereenzone.safereen_hub.alarm.AlarmRingingService
 import com.safereenzone.safereen_hub.alarm.AlarmActivity
 import com.safereenzone.safereen_hub.keyboard.KeyboardChannel
+import com.safereenzone.safereen_hub.launcher.BankMode
 import com.safereenzone.safereen_hub.launcher.LauncherChannel
 import com.safereenzone.safereen_hub.launcher.LockService
 import com.safereenzone.safereen_hub.update.UpdateChannel
@@ -36,6 +37,7 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         LockService.ensure(this)
+        BankMode.refresh(this)
         AlarmBus.appVisible = true
         // Abriu o app com um alarme tocando: mostra a tela do alarme.
         AlarmRingingService.current?.let { (id, title) ->

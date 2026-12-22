@@ -16,6 +16,11 @@ object KeyboardPrefs {
     const val DOUBLE_SPACE = "doubleSpacePeriod"
     const val NUMBER_HINTS = "numberHints"
 
+    const val SYMBOL_HINTS = "symbolHints"
+    const val KEY_PREVIEW = "keyPreview"
+    const val CEDILLA_KEY = "cedillaKey"
+    const val GIPHY_KEY = "giphyKey"
+
     val languages = listOf("pt", "en", "es")
 
     @Suppress("DEPRECATION")
@@ -31,10 +36,14 @@ object KeyboardPrefs {
             LANGUAGE to language(context),
             VIBRATE to p.getBoolean(VIBRATE, true),
             VIBRATE_STRENGTH to (p.getString(VIBRATE_STRENGTH, null) ?: "light"),
-            SOUND to p.getBoolean(SOUND, false),
+            SOUND to p.getBoolean(SOUND, true),
             AUTO_CAPS to p.getBoolean(AUTO_CAPS, true),
             DOUBLE_SPACE to p.getBoolean(DOUBLE_SPACE, true),
             NUMBER_HINTS to p.getBoolean(NUMBER_HINTS, true),
+            SYMBOL_HINTS to p.getBoolean(SYMBOL_HINTS, true),
+            KEY_PREVIEW to p.getBoolean(KEY_PREVIEW, true),
+            CEDILLA_KEY to p.getBoolean(CEDILLA_KEY, false),
+            GIPHY_KEY to (p.getString(GIPHY_KEY, null) ?: ""),
         )
     }
 

@@ -13,9 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
-import android.view.WindowInsets
 import androidx.core.graphics.PathParser
-import androidx.core.view.WindowInsetsCompat
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -36,6 +34,10 @@ enum class KeyIcon(data: String) {
     FORWARD("M12,4l-1.41,1.41L16.17,11H4v2h12.17l-5.58,5.59L12,20l8,-8z"),
     BACK("M20,11H7.83l5.59,-5.59L12,4l-8,8 8,8 1.41,-1.41L7.83,13H20v-2z"),
     DONE("M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41z"),
+    EMOJI("M11.99,2C6.47,2 2,6.48 2,12s4.47,10 9.99,10C17.52,22 22,17.52 22,12S17.52,2 11.99,2zM12,20c-4.42,0 -8,-3.58 -8,-8s3.58,-8 8,-8 8,3.58 8,8 -3.58,8 -8,8zM15.5,11c0.83,0 1.5,-0.67 1.5,-1.5S16.33,8 15.5,8 14,8.67 14,9.5s0.67,1.5 1.5,1.5zM8.5,11c0.83,0 1.5,-0.67 1.5,-1.5S9.33,8 8.5,8 7,8.67 7,9.5 7.67,11 8.5,11zM12,17.5c2.33,0 4.31,-1.46 5.11,-3.5L6.89,14c0.8,2.04 2.78,3.5 5.11,3.5z"),
+    GIF("M11.5,9H13v6h-1.5zM9,9H6c-0.6,0 -1,0.5 -1,1v4c0,0.5 0.4,1 1,1h3c0.6,0 1,-0.5 1,-1v-2H8.5v1.5h-2v-3H10V10C10,9.5 9.6,9 9,9zM19,10.5V9h-4.5v6H16v-2h2v-1.5h-2v-1z"),
+    PASTE("M19,2h-4.18C14.4,0.84 13.3,0 12,0c-1.3,0 -2.4,0.84 -2.82,2L5,2c-1.1,0 -2,0.9 -2,2v16c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2L21,4c0,-1.1 -0.9,-2 -2,-2zM12,2c0.55,0 1,0.45 1,1s-0.45,1 -1,1 -1,-0.45 -1,-1 0.45,-1 1,-1zM19,20L5,20L5,4h2v3h10L17,4h2v16z"),
+    HIDE("M16.59,8.59L12,13.17 7.41,8.59 6,10l6,6 6,-6z"),
     SPACE("M18,9v4H6V9H4v6h16V9z"),
     SETTINGS("M19.14,12.94c0.04,-0.3 0.06,-0.61 0.06,-0.94c0,-0.32 -0.02,-0.64 -0.07,-0.94l2.03,-1.58c0.18,-0.14 0.23,-0.41 0.12,-0.61l-1.92,-3.32c-0.12,-0.22 -0.37,-0.29 -0.59,-0.22l-2.39,0.96c-0.5,-0.38 -1.03,-0.7 -1.62,-0.94L14.4,2.81c-0.04,-0.24 -0.24,-0.41 -0.48,-0.41h-3.84c-0.24,0 -0.43,0.17 -0.47,0.41L9.25,5.35C8.66,5.59 8.12,5.92 7.63,6.29L5.24,5.33c-0.22,-0.08 -0.47,0 -0.59,0.22L2.74,8.87C2.62,9.08 2.66,9.34 2.86,9.48l2.03,1.58C4.84,11.36 4.8,11.69 4.8,12s0.02,0.64 0.07,0.94l-2.03,1.58c-0.18,0.14 -0.23,0.41 -0.12,0.61l1.92,3.32c0.12,0.22 0.37,0.29 0.59,0.22l2.39,-0.96c0.5,0.38 1.03,0.7 1.62,0.94l0.36,2.54c0.05,0.24 0.24,0.41 0.48,0.41h3.84c0.24,0 0.44,-0.17 0.47,-0.41l0.36,-2.54c0.59,-0.24 1.13,-0.56 1.62,-0.94l2.39,0.96c0.22,0.08 0.47,0 0.59,-0.22l1.92,-3.32c0.12,-0.22 0.07,-0.47 -0.12,-0.61L19.14,12.94zM12,15.6c-1.98,0 -3.6,-1.62 -3.6,-3.6s1.62,-3.6 3.6,-3.6s3.6,1.62 3.6,3.6S13.98,15.6 12,15.6z");
 
@@ -45,7 +47,7 @@ enum class KeyIcon(data: String) {
 }
 
 /** Tipo de tecla. */
-private enum class Kind { CHAR, SHIFT, DELETE, SPACE, ENTER, TO_SYMBOLS, TO_MORE, TO_LETTERS, HIDE, SETTINGS }
+private enum class Kind { CHAR, SHIFT, DELETE, SPACE, ENTER, TO_SYMBOLS, TO_MORE, TO_LETTERS, HIDE, SETTINGS, EMOJI, GIF, PASTE }
 
 private class Key(
     val label: String,
@@ -73,6 +75,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         fun onPickKeyboard()
         fun onHide()
         fun onSettings()
+        fun onSettingsTap()
+        fun onEmoji()
+        fun onGif()
+        fun onPaste()
         fun onKeyFeedback(kind: KeyFeedback)
     }
 
@@ -103,6 +109,31 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             field = value
             invalidate()
         }
+    var symbolHints = true
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
+    /** Tecla Ç própria no português (sem ela, o ç fica ao segurar o C). */
+    var cedillaKey = false
+        set(value) {
+            if (field == value) return
+            field = value
+            build()
+        }
+
+    /** Balão com a letra acima do dedo. */
+    var keyPreview = true
+
+    /** Barra de atalhos acima das letras. */
+    var showToolbar = true
+        set(value) {
+            if (field == value) return
+            field = value
+            build()
+        }
     var emailKeys = false
         set(value) {
             if (field == value) return
@@ -113,15 +144,15 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private val density = resources.displayMetrics.density
     private fun dp(v: Float) = v * density
 
-    private val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+    val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
         Configuration.UI_MODE_NIGHT_YES
     val background = if (dark) 0xFF1C1B21.toInt() else 0xFFE9E5EE.toInt()
-    private val keyColor = if (dark) 0xFF3A3842.toInt() else Color.WHITE
+    val keyColor = if (dark) 0xFF3A3842.toInt() else Color.WHITE
     private val specialColor = if (dark) 0xFF2B2A31.toInt() else 0xFFD3CDDB.toInt()
-    private val pressedColor = if (dark) 0xFF55525F.toInt() else 0xFFC6BED2.toInt()
+    val pressedColor = if (dark) 0xFF55525F.toInt() else 0xFFC6BED2.toInt()
     private val accent = 0xFF8A67A6.toInt()
-    private val textColor = if (dark) Color.WHITE else 0xFF31313D.toInt()
-    private val hintColor = if (dark) 0x99FFFFFF.toInt() else 0x8831313D.toInt()
+    val textColor = if (dark) Color.WHITE else 0xFF31313D.toInt()
+    val hintColor = if (dark) 0x99FFFFFF.toInt() else 0x8831313D.toInt()
 
     private val logo = runCatching {
         context.packageManager.getApplicationIcon(context.packageName).mutate()
@@ -143,10 +174,14 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private val rowHeight = dp(54f)
     private val gap = dp(5f)
     private val sidePad = dp(4f)
-    private val topPad = dp(8f)
-    private var bottomInset = 0
+    private val toolbarHeight = dp(44f)
+    private val topPad get() = if (showToolbar) toolbarHeight else dp(8f)
 
     private var rows: List<List<Key>> = emptyList()
+    private val toolbar = listOf(
+        Key("", Kind.SETTINGS), Key("", Kind.GIF), Key("", Kind.PASTE), Key("", Kind.HIDE),
+    )
+    private val allKeys get() = (if (showToolbar) toolbar else emptyList()) + rows.flatten()
     private val handler = Handler(Looper.getMainLooper())
 
     // Toque atual
@@ -154,7 +189,15 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private var downX = 0f
     private var downY = 0f
     private var spaceMoved = 0
+    private var preview: Key? = null
+    private val clearPreview = Runnable {
+        preview = null
+        invalidate()
+    }
     private var popup: List<String>? = null
+    private var popupColumns: List<Int> = emptyList()
+    private var popupCols = 1
+    private var popupRows = 1
     private var popupKey: Key? = null
     private var popupIndex = 0
     private val popupRect = RectF()
@@ -163,27 +206,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
     init {
         build()
-    }
-
-    // Reserva embaixo o espaço da barra do sistema (setinha de fechar e
-    // troca de teclado), para ela não ficar por cima das teclas.
-    override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
-        val compat = WindowInsetsCompat.toWindowInsetsCompat(insets, this)
-        val bottom = maxOf(
-            compat.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom,
-            compat.getInsets(WindowInsetsCompat.Type.tappableElement()).bottom,
-            compat.getInsets(WindowInsetsCompat.Type.systemBars()).bottom,
-        )
-        if (bottom != bottomInset) {
-            bottomInset = bottom
-            requestLayout()
-        }
-        return insets
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        requestApplyInsets()
     }
 
     // Layouts
@@ -195,7 +217,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 when (language) {
                     "es" -> "asdfghjklñ"
                     "en" -> "asdfghjkl"
-                    else -> "asdfghjklç"
+                    else -> if (cedillaKey) "asdfghjklç" else "asdfghjkl"
                 }.map { Key(it.toString()) },
                 listOf(Key("", Kind.SHIFT, 1.5f)) + "zxcvbnm".map { Key(it.toString()) } +
                     Key("", Kind.DELETE, 1.5f),
@@ -228,38 +250,71 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         invalidate()
     }
 
+    // Mesma ordem do Gboard: ?123, vírgula, emoji, espaço, ponto, enter.
     private fun bottomRow(modeLabel: String, mode: Kind) = listOf(
         Key(modeLabel, mode, 1.5f),
-        Key("", Kind.SETTINGS),
         if (emailKeys) Key("@") else Key(","),
+        Key("", Kind.EMOJI),
         Key("", Kind.SPACE, 4f, " "),
         Key("."),
         Key("", Kind.ENTER, 1.5f),
     )
 
-    private val alternatives = mapOf(
-        "a" to "áàâãäª", "e" to "éêèë€", "i" to "íîìï", "o" to "óôõòöº", "u" to "úûùü",
-        "c" to "ç", "ç" to "c", "n" to "ñ", "s" to "ß$", "y" to "ý",
-        "q" to "1", "w" to "2", "r" to "4", "t" to "5", "p" to "0",
-        "." to ",?!:;…", "," to ";:'\"", "-" to "–—_", "0" to "°", "?" to "¿", "!" to "¡",
+    /** Segurar a vírgula abre as configurações do teclado, como no Gboard. */
+    private fun opensSettings(key: Key) =
+        key.kind == Kind.SETTINGS || (key.text == "," && page != Page.NUMBERS)
+
+    // Acentos do mais usado para o menos usado em cada idioma: o primeiro é o
+    // que sai ao segurar e soltar.
+    private val accents = mapOf(
+        "pt" to mapOf(
+            "a" to "áãàâäåæª", "e" to "éêèëęėē", "i" to "íîìïįī", "o" to "óõôòöœøº",
+            "u" to "úüùûū", "c" to "çčć", "n" to "ñń", "s" to "ß", "y" to "ýÿ",
+        ),
+        "es" to mapOf(
+            "a" to "áàäâãåæª", "e" to "éèëêęėē", "i" to "íïìîįī", "o" to "óòöôõøœº",
+            "u" to "úüùûū", "c" to "çčć", "n" to "ñń", "s" to "ß", "y" to "ýÿ",
+        ),
+        "en" to mapOf(
+            "a" to "àáâäæãåā", "e" to "éèêëē", "i" to "íîïìī", "o" to "óôöòœøōõ",
+            "u" to "úûüùū", "c" to "ç", "n" to "ñ", "s" to "ß", "y" to "ýÿ",
+        ),
+    )
+    private val digits = "qwertyuiop".zip("1234567890").associate { (k, v) -> k.toString() to v.toString() }
+    private val symbols = "asdfghjklzxcvbnm".zip("@#\$_&-+()*\"':;!?")
+        .associate { (k, v) -> k.toString() to v.toString() }
+    private val punctuation = mapOf(
+        "." to "?!,:;@/-'\"()#&%+", "-" to "–—_·", "0" to "°ⁿ∅", "?" to "¿", "!" to "¡",
+        "\"" to "“”„«»", "'" to "‘’‚‹›", "\$" to "€£¥¢", "%" to "‰", "+" to "±", "*" to "★†",
+        "(" to "[{<", ")" to "]}>", "=" to "≠≈∞", "1" to "¹½¼⅓", "2" to "²⅔", "3" to "³¾", "4" to "⁴",
     )
 
+    private fun hintOf(key: Key): String? = when {
+        page != Page.LETTERS || key.kind != Kind.CHAR -> null
+        numberHints && key.text in digits -> digits[key.text]
+        symbolHints -> symbols[key.text]
+        else -> null
+    }
+
+    /** Variações da tecla, da mais provável para a menos provável. */
     private fun options(key: Key): List<String>? {
-        val base = key.text
-        val digits = mapOf("q" to "1", "w" to "2", "e" to "3", "r" to "4", "t" to "5",
-            "y" to "6", "u" to "7", "i" to "8", "o" to "9", "p" to "0")
-        val list = mutableListOf<String>()
-        if (page == Page.LETTERS) digits[base]?.let { list += it }
-        alternatives[base]?.forEach { ch -> if (ch.toString() !in list) list += ch.toString() }
+        if (page == Page.NUMBERS) return null
+        val list = accents[language]?.get(key.text)?.takeIf { page == Page.LETTERS }
+            ?.map { it.toString() }.orEmpty().toMutableList()
+        hintOf(key)?.let { list.add(min(4, list.size), it) }
+        punctuation[key.text]?.forEach { list += it.toString() }
         if (list.isEmpty()) return null
-        return list.map { if (shift != SafereenKeyboard.Shift.OFF) it.uppercase() else it }
+        return list.map { if (shift != SafereenKeyboard.Shift.OFF && it != "ß") it.uppercase() else it }
     }
 
     // Medidas
 
+    /** Altura com a barra de atalhos e quatro fileiras. */
+    fun fullHeight() = (toolbarHeight + 4 * rowHeight + gap).toInt()
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
-        val height = (topPad + rows.size * rowHeight + gap + bottomInset).toInt()
+        val height = (topPad + rows.size * rowHeight + gap).toInt()
         setMeasuredDimension(width, height)
     }
 
@@ -269,6 +324,12 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
     private fun layoutKeys() {
         val width = width.toFloat()
+        // Atalhos à esquerda; fechar o teclado no canto direito.
+        val slot = dp(52f)
+        toolbar.forEachIndexed { i, key ->
+            val x = if (key.kind == Kind.HIDE) width - sidePad - slot else sidePad + i * slot
+            key.rect.set(x, 0f, x + slot, toolbarHeight)
+        }
         val unit = rows.maxOf { row -> row.sumOf { it.weight.toDouble() } }.toFloat()
         rows.forEachIndexed { r, row ->
             val total = row.sumOf { it.weight.toDouble() }.toFloat()
@@ -291,6 +352,21 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         textPaint.textSize = dp(22f)
         hintPaint.textSize = dp(10f)
         val upper = shift != SafereenKeyboard.Shift.OFF
+        if (showToolbar) for (key in toolbar) {
+            if (key === pressed) {
+                keyPaint.color = pressedColor
+                canvas.drawCircle(key.rect.centerX(), key.rect.centerY(), dp(19f), keyPaint)
+            }
+            iconPaint.color = textColor
+            iconPaint.alpha = 190
+            val icon = when (key.kind) {
+                Kind.SETTINGS -> KeyIcon.SETTINGS
+                Kind.GIF -> KeyIcon.GIF
+                Kind.PASTE -> KeyIcon.PASTE
+                else -> KeyIcon.HIDE
+            }
+            drawIcon(canvas, icon, key.rect.centerX(), key.rect.centerY(), dp(if (icon == KeyIcon.GIF) 32f else 22f))
+        }
         for (row in rows) for (key in row) {
             val special = key.kind != Kind.CHAR && key.kind != Kind.SPACE
             keyPaint.color = when {
@@ -314,7 +390,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                     SafereenKeyboard.Shift.LOCK -> KeyIcon.CAPS_LOCK
                 }
                 Kind.SPACE -> if (page == Page.NUMBERS) KeyIcon.SPACE else null
-                Kind.SETTINGS -> KeyIcon.SETTINGS
+                Kind.EMOJI -> KeyIcon.EMOJI
                 else -> null
             }
             if (icon != null) {
@@ -353,14 +429,17 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             }
             canvas.drawText(label, key.rect.centerX(), cy, textPaint)
 
-            // Número pequeno no canto (segurar para digitar).
-            if (numberHints && page == Page.LETTERS && key.kind == Kind.CHAR) {
-                val hint = options(key)?.firstOrNull()?.takeIf { it.first().isDigit() }
-                if (hint != null) {
-                    canvas.drawText(hint, key.rect.right - dp(7f), key.rect.top + dp(13f), hintPaint)
+            // Número ou símbolo pequeno no canto (segurar para digitar).
+            if (opensSettings(key)) {
+                iconPaint.color = hintColor
+                drawIcon(canvas, KeyIcon.SETTINGS, key.rect.right - dp(9f), key.rect.top + dp(10f), dp(11f))
+            } else {
+                hintOf(key)?.let {
+                    canvas.drawText(it, key.rect.right - dp(7f), key.rect.top + dp(13f), hintPaint)
                 }
             }
         }
+        drawPreview(canvas)
         drawPopup(canvas)
     }
 
@@ -372,30 +451,85 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         canvas.restore()
     }
 
+    /** Balão com a letra ampliada acima da tecla tocada. */
+    private fun drawPreview(canvas: Canvas) {
+        val key = preview?.takeIf { popup == null } ?: return
+        val w = max(key.rect.width() + dp(10f), dp(44f))
+        val h = dp(54f)
+        val left = (key.rect.centerX() - w / 2).coerceIn(dp(1f), width - w - dp(1f))
+        val top = max(dp(1f), key.rect.top - h - dp(2f))
+        keyPaint.color = if (dark) pressedColor else keyColor
+        canvas.drawRoundRect(left, top + dp(2f), left + w, top + h + dp(2f), dp(12f), dp(12f), shadowPaint)
+        canvas.drawRoundRect(left, top, left + w, top + h, dp(12f), dp(12f), keyPaint)
+        textPaint.color = textColor
+        textPaint.textSize = dp(30f)
+        val upper = shift != SafereenKeyboard.Shift.OFF && page == Page.LETTERS
+        val label = if (upper) key.label.uppercase() else key.label
+        val cy = top + h / 2 - (textPaint.descent() + textPaint.ascent()) / 2
+        canvas.drawText(label, left + w / 2, cy, textPaint)
+    }
+
+    /**
+     * Abre as variações com a primeira bem acima do dedo e as outras se
+     * alternando para os lados; com muitas, usa duas linhas (a de baixo é a
+     * das mais prováveis).
+     */
+    private fun openPopup(key: Key, items: List<String>) {
+        val cell = popupCell
+        popupRows = if (items.size > 6) 2 else 1
+        popupCols = (items.size + popupRows - 1) / popupRows
+        val w = cell * popupCols + popupPad * 2
+        val h = popupRowHeight * popupRows + popupPad * 2
+        val room = width - dp(4f)
+        // Coluna do dedo: a mais central que ainda cabe na tela.
+        val fromLeft = ((key.rect.centerX() - cell / 2 - popupPad - dp(2f)) / cell).toInt().coerceAtLeast(0)
+        val fromRight = ((room - key.rect.centerX() - cell / 2 - popupPad) / cell).toInt().coerceAtLeast(0)
+        var column = (popupCols - 1) / 2
+        column = max(column, popupCols - 1 - fromRight)
+        column = min(column, fromLeft).coerceIn(0, popupCols - 1)
+        val order = mutableListOf(column)
+        for (step in 1 until popupCols) {
+            if (column + step < popupCols) order += column + step
+            if (column - step >= 0) order += column - step
+        }
+        popupColumns = order
+        val left = (key.rect.centerX() - cell / 2 - popupPad - cell * column)
+            .coerceIn(dp(2f), max(dp(2f), width - w - dp(2f)))
+        val top = max(dp(1f), key.rect.top - h - dp(2f))
+        popupRect.set(left, top, left + w, top + h)
+        popup = items
+        popupKey = key
+        popupIndex = 0
+    }
+
+    private val popupCell get() = min(dp(40f), (width - dp(16f)) / 8f)
+    private val popupRowHeight = dp(46f)
+    private val popupPad = dp(4f)
+
     private fun drawPopup(canvas: Canvas) {
         val items = popup ?: return
-        val key = popupKey ?: return
-        val cell = dp(40f)
-        val h = dp(52f)
-        val w = cell * items.size + dp(8f)
-        var left = key.rect.centerX() - w / 2
-        left = left.coerceIn(dp(2f), width - w - dp(2f))
-        val top = max(dp(2f), key.rect.top - h - dp(4f))
-        popupRect.set(left, top, left + w, top + h)
-        keyPaint.color = keyColor
-        canvas.drawRoundRect(popupRect.left, popupRect.top + dp(2f), popupRect.right, popupRect.bottom + dp(2f), dp(10f), dp(10f), shadowPaint)
-        canvas.drawRoundRect(popupRect, dp(10f), dp(10f), keyPaint)
+        val cell = popupCell
+        keyPaint.color = if (dark) pressedColor else keyColor
+        canvas.drawRoundRect(popupRect.left, popupRect.top + dp(2f), popupRect.right, popupRect.bottom + dp(2f), dp(12f), dp(12f), shadowPaint)
+        canvas.drawRoundRect(popupRect, dp(12f), dp(12f), keyPaint)
         textPaint.textSize = dp(22f)
         items.forEachIndexed { i, item ->
-            val cx = left + dp(4f) + cell * i + cell / 2
+            val cx = popupRect.left + popupPad + cell * popupColumns[i % popupCols] + cell / 2
+            val row = i / popupCols
+            val middle = popupRect.bottom - popupPad - popupRowHeight * row - popupRowHeight / 2
             if (i == popupIndex) {
                 keyPaint.color = accent
-                canvas.drawRoundRect(cx - cell / 2 + dp(2f), top + dp(6f), cx + cell / 2 - dp(2f), top + h - dp(6f), dp(8f), dp(8f), keyPaint)
+                canvas.drawRoundRect(cx - cell / 2 + dp(1f), middle - popupRowHeight / 2 + dp(2f), cx + cell / 2 - dp(1f), middle + popupRowHeight / 2 - dp(2f), dp(9f), dp(9f), keyPaint)
             }
             textPaint.color = if (i == popupIndex) Color.WHITE else textColor
-            val cy = popupRect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2
-            canvas.drawText(item, cx, cy, textPaint)
+            canvas.drawText(item, cx, middle - (textPaint.descent() + textPaint.ascent()) / 2, textPaint)
         }
+    }
+
+    private fun popupIndexAt(x: Float, y: Float, items: List<String>): Int {
+        val column = ((x - popupRect.left - popupPad) / popupCell).toInt().coerceIn(0, popupCols - 1)
+        val row = if (popupRows == 2 && y < popupRect.centerY()) 1 else 0
+        return min(row * popupCols + popupColumns.indexOf(column), items.size - 1)
     }
 
     // Toque
@@ -403,7 +537,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private fun keyAt(x: Float, y: Float): Key? {
         var best: Key? = null
         var bestDist = Float.MAX_VALUE
-        for (row in rows) for (key in row) {
+        for (key in allKeys) {
             // Toque entre teclas vai para a mais próxima.
             val dx = max(0f, max(key.rect.left - x, x - key.rect.right))
             val dy = max(0f, max(key.rect.top - y, y - key.rect.bottom))
@@ -418,11 +552,17 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
     private val longPress = Runnable {
         val key = pressed ?: return@Runnable
+        if (opensSettings(key)) {
+            pressed = null
+            preview = null
+            listener.onKeyFeedback(KeyFeedback.KEY)
+            invalidate()
+            listener.onSettings()
+            return@Runnable
+        }
         when (key.kind) {
             Kind.CHAR -> options(key)?.let {
-                popup = it
-                popupKey = key
-                popupIndex = 0
+                openPopup(key, it)
                 listener.onKeyFeedback(KeyFeedback.KEY)
                 invalidate()
             }
@@ -462,6 +602,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 val key = keyAt(downX, downY) ?: return true
                 pressed = key
                 spaceMoved = 0
+                handler.removeCallbacks(clearPreview)
+                preview = key.takeIf { keyPreview && it.kind == Kind.CHAR && page != Page.NUMBERS }
                 listener.onKeyFeedback(
                     when (key.kind) {
                         Kind.DELETE -> KeyFeedback.DELETE
@@ -478,8 +620,14 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                         deletedCount = 0
                         handler.postDelayed(repeatDelete, 380)
                     }
-                    Kind.CHAR, Kind.SPACE, Kind.ENTER ->
-                        handler.postDelayed(longPress, if (key.kind == Kind.CHAR) 320 else 550)
+                    Kind.CHAR, Kind.SPACE, Kind.ENTER, Kind.SETTINGS -> handler.postDelayed(
+                        longPress,
+                        when {
+                            opensSettings(key) -> 450L
+                            key.kind == Kind.CHAR -> 300L
+                            else -> 550L
+                        },
+                    )
                     else -> Unit
                 }
                 invalidate()
@@ -491,9 +639,11 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 val key = pressed ?: return true
                 val items = popup
                 if (items != null) {
-                    val cell = dp(40f)
-                    popupIndex = ((x - popupRect.left - dp(4f)) / cell).toInt().coerceIn(0, items.size - 1)
-                    invalidate()
+                    // Dedo parado: fica na primeira opção, bem acima da tecla.
+                    if (abs(x - downX) > dp(8f) || abs(y - downY) > dp(8f)) {
+                        popupIndex = popupIndexAt(x, y, items)
+                        invalidate()
+                    }
                 } else if (key.kind == Kind.SPACE) {
                     // Deslizar no espaço move o cursor.
                     val steps = ((x - downX) / dp(14f)).toInt()
@@ -521,11 +671,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         popup = null
         popupKey = null
         deleting = false
+        handler.postDelayed(clearPreview, 60)
         if (commit && key != null) {
             if (items != null) {
-                listener.onText(items[popupIndex].lowercase().let {
-                    if (shift != SafereenKeyboard.Shift.OFF) it.uppercase() else it
-                })
+                listener.onText(items[popupIndex])
             } else {
                 activate(key)
             }
@@ -543,7 +692,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             Kind.TO_MORE -> page = Page.MORE
             Kind.TO_LETTERS -> page = Page.LETTERS
             Kind.HIDE -> listener.onHide()
-            Kind.SETTINGS -> listener.onSettings()
+            Kind.SETTINGS -> listener.onSettingsTap()
+            Kind.EMOJI -> listener.onEmoji()
+            Kind.GIF -> listener.onGif()
+            Kind.PASTE -> listener.onPaste()
             Kind.DELETE -> Unit // já apagou no toque
         }
     }
@@ -552,7 +704,4 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         handler.removeCallbacksAndMessages(null)
         super.onDetachedFromWindow()
     }
-
-    @Suppress("unused")
-    private fun clamp(v: Float, lo: Float, hi: Float) = min(max(v, lo), hi)
 }

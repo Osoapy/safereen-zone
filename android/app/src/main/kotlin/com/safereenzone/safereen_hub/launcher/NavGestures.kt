@@ -23,7 +23,6 @@ import android.view.View
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import kotlin.math.abs
-import kotlin.math.max
 
 /**
  * Gestos de navegação do próprio Safereen, sem root.
@@ -64,6 +63,8 @@ object NavGestures {
             context.getSharedPreferences("safereen_launcher", Context.MODE_PRIVATE)
                 .edit().putBoolean("wantGestures", false).apply()
         }
+        if (on && BankMode.isOn(context)) BankMode.set(context, false)
+        BankMode.refresh(context)
         if (!LockService.send(context, "refresh") && !on) {
             hideSystemButtons(context, false)
         }
@@ -84,6 +85,19 @@ object NavGestures {
 
     fun buttonsHidden(context: Context): Boolean =
         Settings.Global.getInt(context.contentResolver, FSG, 0) == 1
+
+    /** Altura da faixa de baixo; o teclado deixa esse espaço livre. */
+    fun bottomHeight(): Int {
+        val res = Resources.getSystem()
+        for (name in listOf("navigation_bar_gesture_height", "navigation_bar_frame_height", "navigation_bar_height")) {
+            val id = res.getIdentifier(name, "dimen", "android")
+            if (id != 0) {
+                val value = res.getDimensionPixelSize(id)
+                if (value > 0) return value.coerceIn(dp(18f).toInt(), dp(28f).toInt())
+            }
+        }
+        return dp(20f).toInt()
+    }
 
     fun dp(value: Float): Float = value * Resources.getSystem().displayMetrics.density
 }
@@ -125,7 +139,7 @@ class GestureOverlay(private val service: AccessibilityService) {
             bottom?.invalidate()
             return
         }
-        val height = max(bottomHeight(), NavGestures.dp(18f).toInt())
+        val height = NavGestures.bottomHeight()
         val strip = BottomStrip(service, ::perform).also { it.pill = NavGestures.showPill(service) }
         windows.addView(strip, params(WindowManager.LayoutParams.MATCH_PARENT, height, Gravity.BOTTOM))
         bottom = strip
@@ -174,18 +188,6 @@ class GestureOverlay(private val service: AccessibilityService) {
 
     private fun perform(action: Int) {
         service.performGlobalAction(action)
-    }
-
-    private fun bottomHeight(): Int {
-        val res = Resources.getSystem()
-        for (name in listOf("navigation_bar_gesture_height", "navigation_bar_frame_height", "navigation_bar_height")) {
-            val id = res.getIdentifier(name, "dimen", "android")
-            if (id != 0) {
-                val value = res.getDimensionPixelSize(id)
-                if (value > 0) return value.coerceAtMost(NavGestures.dp(28f).toInt())
-            }
-        }
-        return NavGestures.dp(20f).toInt()
     }
 
     private fun params(width: Int, height: Int, gravity: Int) = WindowManager.LayoutParams(

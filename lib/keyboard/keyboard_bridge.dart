@@ -9,10 +9,15 @@ class KeyboardPrefs {
     : language = data['language'] as String? ?? 'pt',
       vibrate = data['vibrate'] as bool? ?? true,
       vibrateStrength = data['vibrateStrength'] as String? ?? 'light',
-      sound = data['sound'] as bool? ?? false,
+      sound = data['sound'] as bool? ?? true,
       autoCaps = data['autoCaps'] as bool? ?? true,
       doubleSpacePeriod = data['doubleSpacePeriod'] as bool? ?? true,
-      numberHints = data['numberHints'] as bool? ?? true;
+      numberHints = data['numberHints'] as bool? ?? true,
+      symbolHints = data['symbolHints'] as bool? ?? true,
+      keyPreview = data['keyPreview'] as bool? ?? true,
+      cedillaKey = data['cedillaKey'] as bool? ?? false,
+      giphyKey = data['giphyKey'] as String? ?? '',
+      gifsReady = data['gifsReady'] as bool? ?? false;
 
   final String language;
   final bool vibrate;
@@ -21,6 +26,13 @@ class KeyboardPrefs {
   final bool autoCaps;
   final bool doubleSpacePeriod;
   final bool numberHints;
+  final bool symbolHints;
+  final bool keyPreview;
+  final bool cedillaKey;
+  final String giphyKey;
+
+  /// Há uma chave do GIPHY (digitada aqui ou incluída no build).
+  final bool gifsReady;
 }
 
 abstract final class KeyboardBridge {
@@ -59,6 +71,7 @@ abstract final class KeyboardBridge {
       _channel.invokeMethod('openSystemSettings');
   static Future<void> openSpellChecker() =>
       _channel.invokeMethod('openSpellChecker');
+  static Future<void> openGiphy() => _channel.invokeMethod('openGiphy');
   static Future<void> pick() => _channel.invokeMethod('pick');
   static Future<void> close() => _channel.invokeMethod('close');
 }

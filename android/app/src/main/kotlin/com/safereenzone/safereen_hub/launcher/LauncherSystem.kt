@@ -230,6 +230,7 @@ class LockService : AccessibilityService() {
                     performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
                 }
                 "refresh" -> gestures.refresh()
+                "disable" -> disableSelf()
             }
         }
     }
@@ -243,6 +244,7 @@ class LockService : AccessibilityService() {
             android.content.IntentFilter(ACTION),
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        BankMode.onServiceConnected(this)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -301,7 +303,7 @@ class LockService : AccessibilityService() {
         private var lastEnsure = 0L
 
         fun ensure(context: Context) {
-            if (!NavGestures.isOn(context) || isRunning(context)) return
+            if (BankMode.isOn(context) || !NavGestures.isOn(context) || isRunning(context)) return
             val now = System.currentTimeMillis()
             if (now - lastEnsure < 3_000) return
             lastEnsure = now
@@ -320,7 +322,7 @@ class LockService : AccessibilityService() {
                     // Desliga e religa com intervalo (seguidos, o sistema ignora).
                     Settings.Secure.putString(resolver, key, others.joinToString(":"))
                     android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                        runCatching {
+                        if (!BankMode.isOn(context)) runCatching {
                             Settings.Secure.putString(resolver, key, (others + mine).joinToString(":"))
                             Settings.Secure.putInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
                         }

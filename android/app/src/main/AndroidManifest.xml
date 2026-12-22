@@ -133,6 +133,10 @@
                 <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
         </activity-alias>
+        <!-- Botão da notificação do modo banco. -->
+        <receiver
+            android:name=".launcher.BankModeReceiver"
+            android:exported="false"/>
         <!-- Configurações do teclado (engrenagem do teclado e Configurações do Android). -->
         <activity
             android:name=".keyboard.KeyboardSettingsActivity"
@@ -140,7 +144,6 @@
             android:label="@string/keyboard_name"
             android:launchMode="singleTask"
             android:taskAffinity="com.safereenzone.safereen_hub.keyboard"
-            android:excludeFromRecents="true"
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"
@@ -165,6 +168,20 @@
                 android:name="android.view.im"
                 android:resource="@xml/method" />
         </service>
+        <!-- GIFs enviados pelo teclado (só a pasta de cache dele). -->
+        <provider
+            android:name=".keyboard.KeyboardMediaProvider"
+            android:authorities="${applicationId}.keyboard.media"
+            android:process=":teclado"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/keyboard_file_paths" />
+        </provider>
+        <meta-data
+            android:name="com.safereenzone.safereen_hub.GIPHY_API_KEY"
+            android:value="${giphyApiKey}" />
         <service
             android:name=".launcher.LockService"
             android:process=":gestos"

@@ -10,6 +10,8 @@ import '../widgets/upcoming_alarm_banner.dart';
 import '../services/alarm_upcoming.dart';
 import '../launcher/launcher_bridge.dart';
 import '../launcher/launcher_settings_page.dart';
+import '../keyboard/keyboard_settings_page.dart';
+import '../widgets/bank_mode_tile.dart';
 import '../flashcards/flashcard_repository.dart';
 import '../flashcards/flashcards_page.dart';
 import '../rpg/rpg_home_page.dart';
@@ -125,6 +127,55 @@ class _MainShellState extends State<MainShell> {
     if (mounted) setState(() {});
   }
 
+  Widget _drawer() {
+    void open(Widget page) {
+      Navigator.pop(context);
+      Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
+    }
+
+    return Drawer(
+      backgroundColor: AppColors.cream,
+      child: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: BrandMark(compact: true),
+            ),
+            if (LauncherBridge.isSupported) ...[
+              const BankModeTile(),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.home_rounded),
+                title: const Text('Launcher'),
+                onTap: () => open(const LauncherSettingsPage()),
+              ),
+              ListTile(
+                leading: const Icon(Icons.keyboard_rounded),
+                title: const Text('Teclado'),
+                onTap: () => open(const KeyboardSettingsPage()),
+              ),
+            ],
+            ListTile(
+              leading: const Icon(Icons.person_rounded),
+              title: const Text('Minha conta'),
+              onTap: () {
+                Navigator.pop(context);
+                _openAccount();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.tune_rounded),
+              title: const Text('Configurações'),
+              onTap: () => open(const SettingsPage()),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
@@ -142,6 +193,7 @@ class _MainShellState extends State<MainShell> {
         setState(() => _query = '');
       },
       child: Scaffold(
+        drawer: _drawer(),
         body: SafeArea(
           child: CustomScrollView(
             slivers: [
@@ -152,6 +204,14 @@ class _MainShellState extends State<MainShell> {
                     children: [
                       Row(
                         children: [
+                          Builder(
+                            builder: (context) => IconButton(
+                              tooltip: 'Menu',
+                              onPressed: Scaffold.of(context).openDrawer,
+                              icon: const Icon(Icons.menu_rounded),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
                           const Expanded(child: BrandMark(compact: true)),
                           const SizedBox(width: 12),
                           Tooltip(
@@ -431,6 +491,28 @@ class _MainShellState extends State<MainShell> {
                                           MaterialPageRoute(
                                             builder: (_) =>
                                                 const LauncherSettingsPage(),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  if (LauncherBridge.isSupported &&
+                                      UserPreferences.value(
+                                        settings,
+                                        'showKeyboard',
+                                      ))
+                                    (
+                                      key:
+                                          'teclado digitar emoji gif idioma vibração',
+                                      card: _AppCard(
+                                        title: 'Teclado',
+                                        description:
+                                            'Seu teclado com emojis, GIFs e três idiomas.',
+                                        icon: Icons.keyboard_rounded,
+                                        onTap: () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                const KeyboardSettingsPage(),
                                           ),
                                         ),
                                       ),

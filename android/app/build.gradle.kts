@@ -38,6 +38,8 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Chave do GIPHY usada na busca de GIFs do teclado (secret opcional).
+        manifestPlaceholders["giphyApiKey"] = System.getenv("GIPHY_API_KEY") ?: ""
     }
 
     signingConfigs {
@@ -67,6 +69,8 @@ android {
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.emoji2:emoji2-emojipicker:1.5.0")
+    implementation("androidx.recyclerview:recyclerview:1.3.2")
 }
 
 kotlin {

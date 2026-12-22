@@ -22,10 +22,14 @@ class KeyboardChannel(
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "getPrefs" -> result.success(KeyboardPrefs.all(activity))
+            "getPrefs" -> result.success(
+                KeyboardPrefs.all(activity) + ("gifsReady" to Giphy.key(activity).isNotEmpty()),
+            )
             "setPrefs" -> {
                 KeyboardPrefs.save(activity, call.arguments as? Map<*, *> ?: emptyMap<String, Any>())
-                result.success(KeyboardPrefs.all(activity))
+                result.success(
+                    KeyboardPrefs.all(activity) + ("gifsReady" to Giphy.key(activity).isNotEmpty()),
+                )
             }
             "status" -> result.success(
                 mapOf(
@@ -53,6 +57,14 @@ class KeyboardChannel(
                 }
                 result.success(true)
             }
+            "openGiphy" -> result.success(
+                runCatching {
+                    activity.startActivity(
+                        Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://developers.giphy.com/dashboard/"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }.isSuccess,
+            )
             "pick" -> {
                 (activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
                     .showInputMethodPicker()

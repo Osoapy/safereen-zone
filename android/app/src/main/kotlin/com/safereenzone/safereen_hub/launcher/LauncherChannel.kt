@@ -127,6 +127,8 @@ class LauncherChannel(
                         "lockService" to LockService.isRunning(activity),
                         "suPresent" to Root.suPresent(),
                         "ownGestures" to NavGestures.isOn(activity),
+                        "bankMode" to BankMode.isOn(activity),
+                        "bankNotification" to BankMode.showsNotification(activity),
                         "ownGesturesPill" to NavGestures.showPill(activity),
                         "buttonsHidden" to NavGestures.buttonsHidden(activity),
                     ) + Xiaomi.info(activity),
@@ -141,6 +143,13 @@ class LauncherChannel(
                         call.argument<Boolean>("enabled") ?: false,
                         call.argument<Boolean>("pill"),
                     )
+                    result.success(null)
+                }
+                "setBankMode" -> result.success(
+                    BankMode.set(activity, call.argument<Boolean>("enabled") ?: false),
+                )
+                "setBankNotification" -> {
+                    BankMode.setNotification(activity, call.argument<Boolean>("enabled") ?: true)
                     result.success(null)
                 }
                 "requestDefault" -> result.success(LauncherState.requestDefault(activity))
