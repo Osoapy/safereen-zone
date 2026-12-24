@@ -5,9 +5,25 @@ import 'package:flutter/material.dart';
 import '../services/task_reminders.dart';
 import '../services/user_preferences.dart';
 import '../theme/app_colors.dart';
+import '../services/offline_write.dart';
+import '../widgets/dispose_after_close.dart';
+
+/// Posição entre duas vizinhas (null = ponta da lista), para mover uma tarefa
+/// gravando só ela. Devolve null se não cabe mais nada no meio: aí é preciso
+/// renumerar a lista.
+double? positionBetween(double? before, double? after) {
+  if (before == null && after == null) return 0;
+  if (before == null) return after! - 1;
+  if (after == null) return before + 1;
+  if (after - before < 1e-6) return null;
+  return before + (after - before) / 2;
+}
 
 class TasksPage extends StatefulWidget {
-  const TasksPage({super.key});
+  const TasksPage({super.key, this.account});
+
+  /// Documento users/{uid}; só muda nos testes.
+  final DocumentReference<Map<String, dynamic>>? account;
 
   @override
   State<TasksPage> createState() => _TasksPageState();
@@ -22,23 +38,31 @@ class _TasksPageState extends State<TasksPage> {
   @override
   void initState() {
     super.initState();
-    _tasks = FirebaseFirestore.instance
-        .collection('users')
-        .doc(FirebaseAuth.instance.currentUser!.uid)
-        .collection('tasks');
+    final account =
+        widget.account ??
+        FirebaseFirestore.instance
+            .collection('users')
+            .doc(FirebaseAuth.instance.currentUser!.uid);
+    _tasks = account.collection('tasks');
   }
+
+  static double? _positionOf(
+    QueryDocumentSnapshot<Map<String, dynamic>> task,
+  ) => (task.data()['position'] as num?)?.toDouble();
+
+  /// Listas antigas podem ter tarefas sem posição.
+  static bool _allPositioned(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> tasks,
+  ) => tasks.every((task) => _positionOf(task) != null);
 
   List<QueryDocumentSnapshot<Map<String, dynamic>>> _orderedTasks(
     List<QueryDocumentSnapshot<Map<String, dynamic>>> tasks,
   ) {
     final ordered = [...tasks];
-    final hasPositions = ordered.every(
-      (task) => task.data()['position'] is num,
-    );
-    if (hasPositions) {
+    if (_allPositioned(ordered)) {
       ordered.sort((a, b) {
-        final positionA = (a.data()['position'] as num).toInt();
-        final positionB = (b.data()['position'] as num).toInt();
+        final positionA = _positionOf(a)!;
+        final positionB = _positionOf(b)!;
         final byPosition = positionA.compareTo(positionB);
         return byPosition != 0 ? byPosition : a.id.compareTo(b.id);
       });
@@ -65,29 +89,21 @@ class _TasksPageState extends State<TasksPage> {
     return reordered;
   }
 
-  Future<void> _persistOrder(
-    List<DocumentReference<Map<String, dynamic>>> references, {
-    DocumentReference<Map<String, dynamic>>? newTask,
-    String? newTaskTitle,
-  }) async {
+  /// Renumera a lista inteira. Só para listas antigas, sem posição, ou quando
+  /// acaba o espaço entre duas vizinhas.
+  Future<void> _renumber(
+    List<DocumentReference<Map<String, dynamic>>> references,
+  ) async {
     for (var start = 0; start < references.length; start += 450) {
-      final batch = FirebaseFirestore.instance.batch();
-      final end = start + 450 < references.length
-          ? start + 450
-          : references.length;
-      for (var index = start; index < end; index++) {
-        final reference = references[index];
-        batch.set(reference, {
-          'position': index,
+      final batch = _tasks.firestore.batch();
+      for (final (offset, reference)
+          in references.skip(start).take(450).indexed) {
+        batch.update(reference, {
+          'position': start + offset,
           'updatedAt': FieldValue.serverTimestamp(),
-          if (reference == newTask) ...{
-            'title': newTaskTitle,
-            'done': false,
-            'createdAt': FieldValue.serverTimestamp(),
-          },
-        }, SetOptions(merge: true));
+        });
       }
-      await batch.commit();
+      await batch.commit().orQueued();
     }
   }
 
@@ -288,7 +304,7 @@ class _TasksPageState extends State<TasksPage> {
       ),
     );
     final title = controller.text.trim();
-    controller.dispose();
+    controller.disposeAfterClose();
     if (saved != true || title.isEmpty) return;
     final reminder = at == null
         ? null
@@ -301,13 +317,10 @@ class _TasksPageState extends State<TasksPage> {
         await reference.update({
           'title': title,
           'updatedAt': FieldValue.serverTimestamp(),
-        });
+        }).orQueued();
       } else {
         reference = _tasks.doc();
-        final references = [
-          ..._currentTasks.map((item) => item.reference),
-          reference,
-        ];
+        final current = [..._currentTasks];
         setState(() {
           _savingChanges = true;
           _orderOverride = [
@@ -316,11 +329,19 @@ class _TasksPageState extends State<TasksPage> {
           ];
         });
         try {
-          await _persistOrder(
-            references,
-            newTask: reference,
-            newTaskTitle: title,
-          );
+          if (!_allPositioned(current)) {
+            await _renumber([for (final item in current) item.reference]);
+          }
+          final last = current.isEmpty ? null : _positionOf(current.last);
+          await reference.set({
+            'title': title,
+            'done': false,
+            'position': _allPositioned(current)
+                ? positionBetween(last, null)
+                : current.length,
+            'createdAt': FieldValue.serverTimestamp(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          }).orQueued();
         } finally {
           if (mounted) {
             setState(() {
@@ -362,7 +383,7 @@ class _TasksPageState extends State<TasksPage> {
           'reminderId': FieldValue.delete(),
           'reminderAt': FieldValue.delete(),
           'reminderDays': FieldValue.delete(),
-        });
+        }).orQueued();
       }
       return;
     }
@@ -371,7 +392,7 @@ class _TasksPageState extends State<TasksPage> {
       'reminderId': id,
       'reminderAt': Timestamp.fromDate(reminder.at),
       'reminderDays': reminder.days,
-    });
+    }).orQueued();
     if (!await TaskReminders.requestPermission()) {
       _showError(
         'Lembrete salvo, mas sem permissão',
@@ -392,7 +413,7 @@ class _TasksPageState extends State<TasksPage> {
       await task.reference.update({
         'done': done,
         'updatedAt': FieldValue.serverTimestamp(),
-      });
+      }).orQueued();
       final data = task.data();
       final id = data['reminderId'] as int?;
       final reminder = _reminderOf(data);
@@ -426,8 +447,7 @@ class _TasksPageState extends State<TasksPage> {
       try {
         final reminderId = task.data()['reminderId'] as int?;
         if (reminderId != null) await TaskReminders.cancel(reminderId);
-        await task.reference.delete();
-        await _persistOrder(remaining.map((item) => item.reference).toList());
+        await task.reference.delete().orQueued();
       } finally {
         if (mounted) {
           setState(() {
@@ -458,7 +478,22 @@ class _TasksPageState extends State<TasksPage> {
       _orderOverride = reordered.map((item) => item.id).toList();
     });
     try {
-      await _persistOrder(reordered.map((item) => item.reference).toList());
+      final position = _allPositioned(reordered)
+          ? positionBetween(
+              newIndex == 0 ? null : _positionOf(reordered[newIndex - 1]),
+              newIndex == reordered.length - 1
+                  ? null
+                  : _positionOf(reordered[newIndex + 1]),
+            )
+          : null;
+      if (position == null) {
+        await _renumber([for (final item in reordered) item.reference]);
+      } else {
+        await task.reference.update({
+          'position': position,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }).orQueued();
+      }
     } catch (error) {
       _showError('Não foi possível salvar a nova ordem', error);
     } finally {
@@ -537,63 +572,66 @@ class _TasksPageState extends State<TasksPage> {
                             borderRadius: BorderRadius.circular(22),
                             border: Border.all(color: AppColors.sand),
                           ),
-                          child: ListTile(
-                            contentPadding: const EdgeInsets.fromLTRB(
-                              12,
-                              4,
-                              4,
-                              4,
-                            ),
-                            leading: ReorderableDelayedDragStartListener(
-                              index: index,
-                              child: CircleAvatar(
-                                backgroundColor: AppColors.green.withValues(
-                                  alpha: .16,
-                                ),
-                                foregroundColor: AppColors.ink,
-                                child: Text(
-                                  '${index + 1}',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: ListTile(
+                              contentPadding: const EdgeInsets.fromLTRB(
+                                12,
+                                4,
+                                4,
+                                4,
+                              ),
+                              leading: ReorderableDelayedDragStartListener(
+                                index: index,
+                                child: CircleAvatar(
+                                  backgroundColor: AppColors.green.withValues(
+                                    alpha: .16,
+                                  ),
+                                  foregroundColor: AppColors.ink,
+                                  child: Text(
+                                    '${index + 1}',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                            title: Text(
-                              data['title'] as String? ?? 'Tarefa',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                decoration: done
-                                    ? TextDecoration.lineThrough
-                                    : null,
-                                color: done ? AppColors.muted : AppColors.ink,
+                              title: Text(
+                                data['title'] as String? ?? 'Tarefa',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  decoration: done
+                                      ? TextDecoration.lineThrough
+                                      : null,
+                                  color: done ? AppColors.muted : AppColors.ink,
+                                ),
                               ),
-                            ),
-                            subtitle: _reminderLine(data),
-                            onTap: _savingChanges
-                                ? null
-                                : () => _openEditor(task: task),
-                            trailing: Wrap(
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Checkbox(
-                                  value: done,
-                                  onChanged: _savingChanges
-                                      ? null
-                                      : (value) =>
-                                            _toggle(task, value ?? false),
-                                ),
-                                IconButton(
-                                  tooltip: 'Excluir tarefa',
-                                  onPressed: _savingChanges
-                                      ? null
-                                      : () => _delete(task),
-                                  color: Colors.redAccent,
-                                  icon: const Icon(
-                                    Icons.delete_outline_rounded,
+                              subtitle: _reminderLine(data),
+                              onTap: _savingChanges
+                                  ? null
+                                  : () => _openEditor(task: task),
+                              trailing: Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Checkbox(
+                                    value: done,
+                                    onChanged: _savingChanges
+                                        ? null
+                                        : (value) =>
+                                              _toggle(task, value ?? false),
                                   ),
-                                ),
-                              ],
+                                  IconButton(
+                                    tooltip: 'Excluir tarefa',
+                                    onPressed: _savingChanges
+                                        ? null
+                                        : () => _delete(task),
+                                    color: Colors.redAccent,
+                                    icon: const Icon(
+                                      Icons.delete_outline_rounded,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),

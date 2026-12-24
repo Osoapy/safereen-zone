@@ -1,6 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
+import '../widgets/dispose_after_close.dart';
 import 'rpg_models.dart';
 
 /// Card no mesmo estilo das listas do app (creme com borda areia).
@@ -70,19 +73,19 @@ class RpgEmpty extends StatelessWidget {
 class RpgPortrait extends StatelessWidget {
   const RpgPortrait({
     super.key,
-    required this.entry,
+    required this.image,
     required this.fallbackIcon,
     this.iconSize = 44,
   });
 
-  final RpgEntry entry;
+  final Uint8List? image;
   final IconData fallbackIcon;
   final double iconSize;
 
   @override
-  Widget build(BuildContext context) => entry.image != null
+  Widget build(BuildContext context) => image != null
       ? Image.memory(
-          entry.image!,
+          image!,
           fit: BoxFit.cover,
           gaplessPlayback: true,
           width: double.infinity,
@@ -148,8 +151,8 @@ Future<({String name, String description})?> showCampaignDialog(
       ],
     ),
   ).whenComplete(() {
-    name.dispose();
-    description.dispose();
+    name.disposeAfterClose();
+    description.disposeAfterClose();
   });
 }
 
@@ -221,7 +224,7 @@ Future<({String name, String icon})?> showCategoryDialog(
         ],
       ),
     ),
-  ).whenComplete(name.dispose);
+  ).whenComplete(name.disposeAfterClose);
 }
 
 /// Menu dos 3 pontinhos (editar / excluir) no estilo do app.

@@ -9,6 +9,7 @@ import '../services/day_key.dart';
 import '../services/user_preferences.dart';
 import 'presets.dart';
 import 'srs.dart';
+import '../services/offline_write.dart';
 
 class Deck {
   const Deck({
@@ -72,13 +73,16 @@ class Flashcard {
 
 /// Decks e cartas em users/{uid}/decks/{deck}/cards/{card}.
 class FlashcardRepository {
-  FlashcardRepository() : _uid = FirebaseAuth.instance.currentUser!.uid;
+  /// [db] e [uid] só mudam nos testes.
+  FlashcardRepository({FirebaseFirestore? db, String? uid})
+    : _db = db ?? FirebaseFirestore.instance,
+      _uid = uid ?? FirebaseAuth.instance.currentUser!.uid;
 
   /// Cartas novas por deck por dia (o Anki também usa 20 por padrão).
   static const newPerDay = 20;
 
   final String _uid;
-  final _db = FirebaseFirestore.instance;
+  final FirebaseFirestore _db;
 
   CollectionReference<Map<String, dynamic>> get _decks =>
       _db.collection('users').doc(_uid).collection('decks');
@@ -99,12 +103,12 @@ class FlashcardRepository {
       'name': name,
       'cardCount': 0,
       'createdAt': FieldValue.serverTimestamp(),
-    });
+    }).orQueued();
     return doc.id;
   }
 
   Future<void> renameDeck(String id, String name) =>
-      _decks.doc(id).update({'name': name});
+      _decks.doc(id).update({'name': name}).orQueued();
 
   Future<void> deleteDeck(String id) async {
     final cards = await _cards(id).get();
@@ -114,7 +118,7 @@ class FlashcardRepository {
       for (final ref in refs.skip(start).take(400)) {
         batch.delete(ref);
       }
-      await batch.commit();
+      await batch.commit().orQueued();
     }
   }
 
@@ -125,7 +129,7 @@ class FlashcardRepository {
       'presetKey': preset.key,
       'cardCount': preset.cards.length,
       'createdAt': FieldValue.serverTimestamp(),
-    });
+    }).orQueued();
     for (var start = 0; start < preset.cards.length; start += 400) {
       final batch = _db.batch();
       for (final (index, card) in preset.cards.skip(start).take(400).indexed) {
@@ -136,7 +140,7 @@ class FlashcardRepository {
           'createdAt': FieldValue.serverTimestamp(),
         });
       }
-      await batch.commit();
+      await batch.commit().orQueued();
     }
     return deck.id;
   }
@@ -169,7 +173,9 @@ class FlashcardRepository {
     required String back,
   }) async {
     if (id != null) {
-      await _cards(deckId).doc(id).update({'front': front, 'back': back});
+      await _cards(
+        deckId,
+      ).doc(id).update({'front': front, 'back': back}).orQueued();
       return;
     }
     final batch = _db.batch()
@@ -180,14 +186,14 @@ class FlashcardRepository {
         'createdAt': FieldValue.serverTimestamp(),
       })
       ..update(_decks.doc(deckId), {'cardCount': FieldValue.increment(1)});
-    await batch.commit();
+    await batch.commit().orQueued();
   }
 
   Future<void> deleteCard(String deckId, String id) async {
     final batch = _db.batch()
       ..delete(_cards(deckId).doc(id))
       ..update(_decks.doc(deckId), {'cardCount': FieldValue.increment(-1)});
-    await batch.commit();
+    await batch.commit().orQueued();
   }
 
   /// Zera o progresso de um deck (todas as cartas voltam a ser novas).
@@ -204,12 +210,12 @@ class FlashcardRepository {
           'due': FieldValue.delete(),
         });
       }
-      await batch.commit();
+      await batch.commit().orQueued();
     }
     await _decks.doc(deckId).update({
       'newDay': FieldValue.delete(),
       'newCount': FieldValue.delete(),
-    });
+    }).orQueued();
   }
 
   // ---------- Estudo ----------
@@ -263,39 +269,120 @@ class FlashcardRepository {
         'newCount': seen + 1,
       });
     }
-    await batch.commit();
+    await batch.commit().orQueued();
   }
 
   /// Quantas cartas faltam hoje (por deck) e o próximo dia com revisão.
-  Future<({Map<String, int> pending, DateTime? nextDue})> summary(
-    DateTime today,
-  ) async {
+  ///
+  /// Usa contagens do servidor (umas 4 leituras por deck) em vez de baixar
+  /// todas as cartas a cada abertura do app.
+  Future<StudySummary> summary(DateTime today) async {
+    final day = dayOnly(today);
+    final key = dayKey(today);
+    // A contagem do servidor não enxerga o que ainda está na fila local.
+    var synced = true;
+    try {
+      await _db.waitForPendingWrites().timeout(const Duration(seconds: 3));
+    } catch (_) {
+      synced = false;
+    }
+    final decks = (await _decks.get()).docs;
+    final counts = await Future.wait([
+      for (final deck in decks) deckCounts(deck.id, day, useServer: synced),
+    ]);
     final pending = <String, int>{};
     DateTime? nextDue;
-    final day = dayOnly(today);
-    for (final deck in (await _decks.get()).docs) {
-      final cards = await _allCards(deck.id);
-      final due = cards.where((c) => c.schedule.isDue(today)).length;
-      final newLeft = newPerDay - await _newSeenToday(deck.id, today);
-      final fresh = cards.where((c) => c.schedule.isNew).length;
-      final count =
-          due + (newLeft > 0 ? (fresh < newLeft ? fresh : newLeft) : 0);
-      if (count > 0) pending[deck.id] = count;
-      for (final card in cards) {
-        final cardDue = card.schedule.due;
-        if (cardDue != null &&
-            cardDue.isAfter(day) &&
-            (nextDue == null || cardDue.isBefore(nextDue))) {
-          nextDue = cardDue;
-        }
-      }
-      // Cartas novas que passaram do limite de hoje voltam amanhã.
-      if (fresh > newLeft && newLeft >= 0) {
-        final tomorrow = DateTime(day.year, day.month, day.day + 1);
-        if (nextDue == null || tomorrow.isBefore(nextDue)) nextDue = tomorrow;
+    for (final (index, deck) in decks.indexed) {
+      final data = deck.data();
+      final seen = data['newDay'] == key
+          ? (data['newCount'] as num?)?.toInt() ?? 0
+          : 0;
+      final result = counts[index].plan(day, newLeft: newPerDay - seen);
+      if (result.pending > 0) pending[deck.id] = result.pending;
+      final next = result.nextDue;
+      if (next != null && (nextDue == null || next.isBefore(nextDue))) {
+        nextDue = next;
       }
     }
     return (pending: pending, nextDue: nextDue);
+  }
+
+  @visibleForTesting
+  Future<DeckCounts> deckCounts(
+    String deckId,
+    DateTime day, {
+    required bool useServer,
+  }) async {
+    if (useServer) {
+      try {
+        final cards = _cards(deckId);
+        final limit = Timestamp.fromDate(day);
+        final later = cards.where('due', isGreaterThan: limit);
+        final (total, due, scheduled, next) = await (
+          cards.count().get(),
+          cards.where('due', isLessThanOrEqualTo: limit).count().get(),
+          later.count().get(),
+          later.orderBy('due').limit(1).get(),
+        ).wait.timeout(const Duration(seconds: 8));
+        final dueCount = due.count!;
+        return DeckCounts(
+          due: dueCount,
+          fresh: total.count! - dueCount - scheduled.count!,
+          nextDue: (next.docs.firstOrNull?.data()['due'] as Timestamp?)
+              ?.toDate(),
+        );
+      } catch (_) {
+        // Sem internet não há contagem: conta pelas cartas do cache.
+      }
+    }
+    return DeckCounts.fromSchedules([
+      for (final card in await _allCards(deckId)) card.schedule,
+    ], day);
+  }
+}
+
+typedef StudySummary = ({Map<String, int> pending, DateTime? nextDue});
+
+/// Situação de um deck: vencidas, novas e quando vence a próxima.
+class DeckCounts {
+  const DeckCounts({required this.due, required this.fresh, this.nextDue});
+
+  factory DeckCounts.fromSchedules(
+    Iterable<CardSchedule> schedules,
+    DateTime today,
+  ) {
+    var due = 0;
+    var fresh = 0;
+    DateTime? nextDue;
+    for (final schedule in schedules) {
+      if (schedule.isNew) {
+        fresh++;
+      } else if (schedule.isDue(today)) {
+        due++;
+      } else if (nextDue == null || schedule.due!.isBefore(nextDue)) {
+        nextDue = schedule.due;
+      }
+    }
+    return DeckCounts(due: due, fresh: fresh, nextDue: nextDue);
+  }
+
+  final int due;
+  final int fresh;
+  final DateTime? nextDue;
+
+  /// Cartas para hoje, com no máximo [newLeft] novas, e o próximo dia com
+  /// algo para estudar (as novas que passam do limite voltam amanhã).
+  ({int pending, DateTime? nextDue}) plan(
+    DateTime day, {
+    required int newLeft,
+  }) {
+    final left = newLeft < 0 ? 0 : newLeft;
+    var next = nextDue;
+    if (fresh > left) {
+      final tomorrow = DateTime(day.year, day.month, day.day + 1);
+      if (next == null || tomorrow.isBefore(next)) next = tomorrow;
+    }
+    return (pending: due + (fresh < left ? fresh : left), nextDue: next);
   }
 }
 
@@ -385,7 +472,8 @@ abstract final class FlashcardReminder {
 
   static Future<void> setIntensity(ReminderIntensity value) => UserPreferences
       .reference
-      .set({_prefKey: value.name}, SetOptions(merge: true));
+      .set({_prefKey: value.name}, SetOptions(merge: true))
+      .orQueued();
 
   static AndroidNotificationDetails _android(int stage) => switch (stage) {
     0 => const AndroidNotificationDetails(
@@ -441,7 +529,8 @@ abstract final class FlashcardReminder {
     }
   }
 
-  static Future<void> refresh() async {
+  /// [summary] evita consultar de novo quando quem chama já tem o resumo.
+  static Future<void> refresh({StudySummary? summary}) async {
     if (kIsWeb) return;
     try {
       await AlarmService.initialize();
@@ -450,8 +539,8 @@ abstract final class FlashcardReminder {
       if (level == ReminderIntensity.off) return;
       final now = DateTime.now();
       final today = dayOnly(now);
-      final summary = await FlashcardRepository().summary(now);
-      final pending = summary.pending.values.fold(0, (a, b) => a + b);
+      final plans = summary ?? await FlashcardRepository().summary(now);
+      final pending = plans.pending.values.fold(0, (a, b) => a + b);
 
       // Quais dias agendar e com que nível.
       final plan = <(DateTime, ReminderIntensity, int)>[];
@@ -465,8 +554,8 @@ abstract final class FlashcardReminder {
           ));
           dayLevel = dayLevel.stepUp;
         }
-      } else if (summary.nextDue != null) {
-        plan.add((summary.nextDue!, level, 0));
+      } else if (plans.nextDue != null) {
+        plan.add((plans.nextDue!, level, 0));
       }
 
       for (final (day, dayLevel, offset) in plan) {

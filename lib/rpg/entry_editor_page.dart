@@ -15,12 +15,16 @@ class EntryEditorPage extends StatefulWidget {
     required this.campaignId,
     required this.categories,
     this.entry,
+    this.image,
     this.initialCategoryId,
   });
 
   final String campaignId;
   final List<RpgCategory> categories;
   final RpgEntry? entry;
+
+  /// Imagem atual da ficha, para a prévia.
+  final Uint8List? image;
   final String? initialCategoryId;
 
   @override
@@ -36,7 +40,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   );
   late String? _categoryId =
       widget.entry?.categoryId ?? widget.initialCategoryId;
-  late Uint8List? _preview = widget.entry?.image;
+  late Uint8List? _preview = widget.image;
 
   /// null = não mudou; '' = remover; base64 = nova imagem.
   String? _newImage;

@@ -10,6 +10,8 @@ import 'package:flutter/material.dart';
 import '../services/alarm_service.dart';
 import '../services/user_preferences.dart';
 import '../theme/app_colors.dart';
+import '../services/offline_write.dart';
+import '../widgets/dispose_after_close.dart';
 
 /// "1:05:00", "25:00", "0:30".
 String formatTimer(Duration value) {
@@ -129,7 +131,7 @@ class _TimersPageState extends State<TimersPage> {
       ),
     );
     final title = name.text.trim().isEmpty ? 'Timer' : name.text.trim();
-    name.dispose();
+    name.disposeAfterClose();
     if (ok != true) return;
     try {
       if (doc == null) {
@@ -138,13 +140,13 @@ class _TimersPageState extends State<TimersPage> {
           'seconds': duration.inSeconds,
           'alarmId': Random.secure().nextInt(0x7ffffff6) + 1,
           'createdAt': FieldValue.serverTimestamp(),
-        });
+        }).orQueued();
       } else {
         await _reset(doc, quiet: true);
         await doc.reference.update({
           'name': title,
           'seconds': duration.inSeconds,
-        });
+        }).orQueued();
       }
     } catch (error) {
       _message('Não foi possível salvar: $error');
@@ -192,7 +194,7 @@ class _TimersPageState extends State<TimersPage> {
       await doc.reference.update({
         'endsAt': Timestamp.fromDate(endsAt),
         'leftMs': FieldValue.delete(),
-      });
+      }).orQueued();
     } catch (error) {
       _message('Não foi possível iniciar: $error');
     }
@@ -205,7 +207,7 @@ class _TimersPageState extends State<TimersPage> {
       await doc.reference.update({
         'leftMs': _left(data).inMilliseconds,
         'endsAt': FieldValue.delete(),
-      });
+      }).orQueued();
     } catch (error) {
       _message('Não foi possível pausar: $error');
     }
@@ -220,7 +222,7 @@ class _TimersPageState extends State<TimersPage> {
       await doc.reference.update({
         'endsAt': FieldValue.delete(),
         'leftMs': FieldValue.delete(),
-      });
+      }).orQueued();
     } catch (error) {
       if (!quiet) _message('Não foi possível zerar: $error');
     }
@@ -230,7 +232,7 @@ class _TimersPageState extends State<TimersPage> {
     try {
       if (!await UserPreferences.confirmDelete(context, 'timer')) return;
       await AlarmService.cancel((doc.data()['alarmId'] as num).toInt());
-      await doc.reference.delete();
+      await doc.reference.delete().orQueued();
     } catch (error) {
       _message('Não foi possível excluir: $error');
     }

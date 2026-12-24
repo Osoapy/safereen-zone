@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/user_preferences.dart';
 import '../theme/app_colors.dart';
+import '../widgets/dispose_after_close.dart';
 import 'flashcard_repository.dart';
 import 'presets.dart';
 import 'srs.dart';
@@ -27,11 +28,12 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
   }
 
   Future<void> _refresh() async {
+    StudySummary? summary;
     try {
-      final summary = await _repo.summary(DateTime.now());
-      if (mounted) setState(() => _pending = summary.pending);
+      summary = await _repo.summary(DateTime.now());
+      if (mounted) setState(() => _pending = summary!.pending);
     } catch (_) {}
-    await FlashcardReminder.refresh();
+    await FlashcardReminder.refresh(summary: summary);
   }
 
   void _message(String text) {
@@ -403,8 +405,8 @@ class _DeckPageState extends State<DeckPage> {
     );
     final f = front.text.trim();
     final b = back.text.trim();
-    front.dispose();
-    back.dispose();
+    front.disposeAfterClose();
+    back.disposeAfterClose();
     if (ok != true) return;
     try {
       await _repo.saveCard(widget.deck.id, id: card?.id, front: f, back: b);
@@ -623,7 +625,7 @@ Future<String?> _askText(
       ],
     ),
   );
-  controller.dispose();
+  controller.disposeAfterClose();
   return value == null || value.isEmpty ? null : value;
 }
 

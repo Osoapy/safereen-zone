@@ -5,8 +5,13 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../rpg/rpg_models.dart';
+import '../services/account_data.dart';
+import '../services/alarm_service.dart';
 import '../services/media_codec.dart';
+import '../services/offline_write.dart';
 import '../theme/app_colors.dart';
+import '../widgets/dispose_after_close.dart';
 
 class AccountPage extends StatefulWidget {
   const AccountPage({super.key});
@@ -65,7 +70,7 @@ class _AccountPageState extends State<AccountPage> {
       await FirebaseFirestore.instance.collection('users').doc(_user.uid).set({
         'avatar': encoded,
         'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
+      }, SetOptions(merge: true)).orQueued();
       if (mounted) setState(() => _avatarBytes = MediaCodec.decode(encoded));
       _message('Foto atualizada.');
     } on FirebaseException catch (error) {
@@ -127,7 +132,7 @@ class _AccountPageState extends State<AccountPage> {
         ],
       ),
     );
-    controller.dispose();
+    controller.disposeAfterClose();
     if (email == null || !email.contains('@')) return;
     setState(() => _busy = true);
     try {
@@ -170,7 +175,7 @@ class _AccountPageState extends State<AccountPage> {
         ],
       ),
     );
-    controller.dispose();
+    controller.disposeAfterClose();
     return password;
   }
 
@@ -180,7 +185,7 @@ class _AccountPageState extends State<AccountPage> {
       builder: (context) => AlertDialog(
         title: const Text('Excluir sua conta?'),
         content: const Text(
-          'Seus contadores, diário, moods e perfil serão apagados permanentemente.',
+          'Todos os seus dados serão apagados permanentemente: tarefas, diário, contadores, gastos, flashcards, alarmes, timers e perfil.',
         ),
         actions: [
           TextButton(
@@ -205,10 +210,14 @@ class _AccountPageState extends State<AccountPage> {
       await _user.reauthenticateWithCredential(
         EmailAuthProvider.credential(email: email, password: password),
       );
-      await _deleteUserData(_user.uid);
+      await AccountData.delete(
+        _user.uid,
+        includeRpg: RpgAccess.isMaster(_user),
+      );
       await _user.delete();
+      await AlarmService.clearDevice();
       if (mounted) Navigator.popUntil(context, (route) => route.isFirst);
-    } on FirebaseAuthException catch (error) {
+    } on FirebaseException catch (error) {
       _message(
         error.code == 'wrong-password' || error.code == 'invalid-credential'
             ? 'Senha incorreta.'
@@ -221,30 +230,9 @@ class _AccountPageState extends State<AccountPage> {
 
   Future<void> _signOut() async {
     await FirebaseAuth.instance.signOut();
+    // Os alarmes e lembretes são da conta: voltam ao entrar de novo.
+    await AlarmService.clearDevice();
     if (mounted) Navigator.popUntil(context, (route) => route.isFirst);
-  }
-
-  Future<void> _deleteUserData(String uid) async {
-    final user = FirebaseFirestore.instance.collection('users').doc(uid);
-    for (final collection in [
-      'counters',
-      'journalEntries',
-      'moods',
-      'automations',
-      'tasks',
-      'settings',
-    ]) {
-      while (true) {
-        final page = await user.collection(collection).limit(100).get();
-        if (page.docs.isEmpty) break;
-        final batch = FirebaseFirestore.instance.batch();
-        for (final document in page.docs) {
-          batch.delete(document.reference);
-        }
-        await batch.commit();
-      }
-    }
-    await user.delete();
   }
 
   String _firebaseMessage(String code) => switch (code) {
@@ -314,7 +302,9 @@ class _AccountPageState extends State<AccountPage> {
                 const SizedBox(height: 28),
                 _AccountAction(
                   icon: Icons.alternate_email_rounded,
-                  title: _user.email ?? 'Sem e-mail',
+                  // Pode redesenhar já sem conta, ao sair ou excluir.
+                  title:
+                      FirebaseAuth.instance.currentUser?.email ?? 'Sem e-mail',
                   subtitle: 'Solicitar alteração de e-mail',
                   onTap: _requestEmailChange,
                 ),

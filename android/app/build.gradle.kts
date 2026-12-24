@@ -38,6 +38,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Chave do GIPHY usada na busca de GIFs do teclado (secret opcional).
         manifestPlaceholders["giphyApiKey"] = System.getenv("GIPHY_API_KEY") ?: ""
     }
@@ -71,6 +72,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.emoji2:emoji2-emojipicker:1.5.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
 
 kotlin {

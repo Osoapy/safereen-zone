@@ -187,6 +187,26 @@ Cada versão em **Releases** traz:
   "Microsoft Visual C++ Redistributable" (x64). No PC não há atualização
   automática: baixe o zip novo quando sair versão.
 
+## Testes automáticos
+
+O workflow `.github/workflows/tests.yml` roda tudo a cada push e pull request:
+
+- **App**: `flutter analyze` e `flutter test`. Usa um Firestore em memória, então
+  não precisa de internet, conta nem `firebase.json`.
+- **Alarmes**: `tool/test_android.sh`, num emulador Android. Confere que os alarmes
+  e o som sobrevivem à atualização, que sair da conta cancela tudo e que o alarme
+  toca com som depois de reiniciar o celular, antes do primeiro desbloqueio.
+
+Para rodar os alarmes no PC, ligue um emulador e use (no Git Bash):
+
+```bash
+flutter build apk --debug --target-platform android-x64
+(cd android && ./gradlew app:assembleDebug app:assembleDebugAndroidTest -Ptarget-platform=android-x64)
+bash tool/test_android.sh build/app/outputs/apk/debug/app-debug.apk build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+```
+
+O script reinstala o app e reinicia o aparelho, por isso só aceita emulador.
+
 ## Gerar APK no Windows
 
 Neste computador, o caminho do Flutter contém espaços. Execute na raiz do

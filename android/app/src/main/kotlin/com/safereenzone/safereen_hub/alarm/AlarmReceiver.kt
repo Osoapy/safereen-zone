@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.UserManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -156,10 +157,17 @@ object AlarmFallback {
     }
 }
 
-/** Reagenda tudo após reiniciar, atualizar o app ou mudar hora/fuso. */
+/**
+ * Reagenda tudo após reiniciar (já na tela de bloqueio, antes do primeiro
+ * desbloqueio), atualizar o app ou mudar hora/fuso.
+ */
 class AlarmBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         AlarmScheduler.rescheduleAll(context)
-        com.safereenzone.safereen_hub.launcher.BankMode.refresh(context)
+        // As preferências do modo banco só abrem depois do desbloqueio; aí o
+        // Android envia BOOT_COMPLETED e este receptor roda de novo.
+        if (context.getSystemService(UserManager::class.java)?.isUserUnlocked != false) {
+            com.safereenzone.safereen_hub.launcher.BankMode.refresh(context)
+        }
     }
 }

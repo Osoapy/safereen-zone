@@ -37,11 +37,14 @@
             android:resource="@raw/safereen_alarm_v2" />
         <receiver
             android:name=".alarm.AlarmReceiver"
+            android:directBootAware="true"
             android:exported="false"/>
         <receiver
             android:name=".alarm.AlarmBootReceiver"
+            android:directBootAware="true"
             android:exported="false">
             <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED"/>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
                 <action android:name="android.intent.action.TIME_SET"/>
@@ -51,6 +54,7 @@
         </receiver>
         <activity
             android:name=".alarm.AlarmActivity"
+            android:directBootAware="true"
             android:exported="false"
             android:launchMode="singleInstance"
             android:taskAffinity="com.safereenzone.safereen_hub.alarm"
@@ -61,6 +65,7 @@
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"/>
         <service
             android:name=".alarm.AlarmRingingService"
+            android:directBootAware="true"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback"/>
         <provider

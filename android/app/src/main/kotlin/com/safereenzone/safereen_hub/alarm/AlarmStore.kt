@@ -40,7 +40,7 @@ object AlarmStore {
     private const val PREFS = "safereen_alarms"
 
     private fun prefs(context: Context) =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        AlarmStorage.prefs(context, PREFS)
 
     fun save(context: Context, alarm: StoredAlarm) {
         prefs(context).edit().putString(alarm.id.toString(), alarm.toJson()).apply()

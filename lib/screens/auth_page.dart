@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../theme/app_colors.dart';
 import '../widgets/brand_mark.dart';
+import '../widgets/dispose_after_close.dart';
 
 class AuthPage extends StatefulWidget {
   const AuthPage({super.key});
@@ -66,7 +67,7 @@ class _AuthPageState extends State<AuthPage> {
         ],
       ),
     );
-    controller.dispose();
+    controller.disposeAfterClose();
     if (email == null || email.isEmpty || !mounted) return;
     setState(() {
       _loading = true;

@@ -113,7 +113,7 @@ class RpgEntry {
     required this.description,
     required this.age,
     required this.categoryId,
-    required this.image,
+    required this.thumb,
     required this.hasVoice,
     required this.voiceMs,
   });
@@ -126,7 +126,8 @@ class RpgEntry {
       description: data['description'] as String? ?? '',
       age: data['age'] as String? ?? '',
       categoryId: data['categoryId'] as String?,
-      image: MediaCodec.decode(data['image']),
+      // 'image' é o formato antigo, com a imagem inteira dentro da ficha.
+      thumb: MediaCodec.decode(data['thumb'] ?? data['image']),
       hasVoice: data['hasVoice'] as bool? ?? false,
       voiceMs: (data['voiceMs'] as num?)?.toInt() ?? 0,
     );
@@ -137,7 +138,9 @@ class RpgEntry {
   final String description;
   final String age;
   final String? categoryId;
-  final Uint8List? image;
+
+  /// Miniatura para as listas; a imagem inteira fica em media/image.
+  final Uint8List? thumb;
   final bool hasVoice;
   final int voiceMs;
 }

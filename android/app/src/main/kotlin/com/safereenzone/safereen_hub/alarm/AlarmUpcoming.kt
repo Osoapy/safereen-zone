@@ -96,6 +96,10 @@ object AlarmUpcoming {
         prefs(context).edit().remove(id.toString()).apply()
     }
 
+    fun clearSkips(context: Context) {
+        prefs(context).edit().clear().apply()
+    }
+
     /** Próximo alarme agendado (sem contar adiamentos). */
     fun next(context: Context): StoredAlarm? {
         val now = System.currentTimeMillis()
@@ -163,7 +167,7 @@ object AlarmUpcoming {
     )
 
     private fun prefs(context: Context) =
-        context.getSharedPreferences(SKIPS, Context.MODE_PRIVATE)
+        AlarmStorage.prefs(context, SKIPS)
 
     private fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return

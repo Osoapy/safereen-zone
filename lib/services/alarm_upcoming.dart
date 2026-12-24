@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'offline_write.dart';
 
 /// Próximo alarme agendado no aparelho.
 class UpcomingAlarm {
@@ -113,11 +114,13 @@ abstract final class AlarmUpcoming {
       ]);
       if (match != null) {
         final ref = known[match].ref;
-        await ref.update(
-          known[match].days.isEmpty
-              ? {'enabled': false, 'skipUntil': FieldValue.delete()}
-              : {'enabled': true, 'skipUntil': Timestamp.fromDate(at)},
-        );
+        await ref
+            .update(
+              known[match].days.isEmpty
+                  ? {'enabled': false, 'skipUntil': FieldValue.delete()}
+                  : {'enabled': true, 'skipUntil': Timestamp.fromDate(at)},
+            )
+            .orQueued();
       }
       await _native.invokeMethod('clearSkip', {'id': nativeId});
     }

@@ -29,6 +29,7 @@ abstract final class SudokuGenerator {
     for (var attempt = 0; attempt < 8; attempt++) {
       final solution = _makeSolution(rng);
       final puzzle = solution.map((row) => [...row]).toList();
+      final solver = _Solver(puzzle);
       final cells = List<int>.generate(_side * _side, (index) => index)
         ..shuffle(rng);
       var clueCount = _side * _side;
@@ -38,11 +39,12 @@ abstract final class SudokuGenerator {
         final row = cell ~/ _side;
         final column = cell % _side;
         final value = puzzle[row][column];
-        puzzle[row][column] = 0;
-        if (_countSolutions(puzzle) == 1) {
+        solver.clear(cell);
+        if (solver.count(2) == 1) {
+          puzzle[row][column] = 0;
           clueCount--;
         } else {
-          puzzle[row][column] = value;
+          solver.place(cell, 1 << value);
         }
       }
 
@@ -94,62 +96,76 @@ abstract final class SudokuGenerator {
       throw ArgumentError('O tabuleiro precisa ter 9 linhas e 9 colunas.');
     }
     if (limit < 1) throw ArgumentError.value(limit, 'limit');
-    return _countSolutions(grid, limit: limit);
+    return _Solver(grid).count(limit);
+  }
+}
+
+/// Conta soluções guardando os números usados em cada linha, coluna e bloco
+/// como bits: a geração roda na thread da interface e não pode engasgar.
+class _Solver {
+  _Solver(List<List<int>> grid) {
+    for (var cell = 0; cell < 81; cell++) {
+      final value = grid[cell ~/ 9][cell % 9];
+      if (value != 0) place(cell, 1 << value);
+    }
   }
 
-  static int _countSolutions(List<List<int>> grid, {int limit = 2}) {
-    var bestRow = -1;
-    var bestColumn = -1;
-    Set<int>? bestCandidates;
+  static const _allValues = 0x3FE; // bits 1 a 9
 
-    for (var row = 0; row < _side; row++) {
-      for (var column = 0; column < _side; column++) {
-        if (grid[row][column] != 0) continue;
-        final candidates = <int>{
-          for (var value = 1; value <= _side; value++)
-            if (_isAvailable(grid, row, column, value)) value,
-        };
-        if (candidates.isEmpty) return 0;
-        if (bestCandidates == null ||
-            candidates.length < bestCandidates.length) {
-          bestRow = row;
-          bestColumn = column;
-          bestCandidates = candidates;
-          if (candidates.length == 1) break;
-        }
+  /// Bit do número em cada casa (0 = vazia).
+  final _cells = List<int>.filled(81, 0);
+  final _rows = List<int>.filled(9, 0);
+  final _columns = List<int>.filled(9, 0);
+  final _boxes = List<int>.filled(9, 0);
+
+  static int _boxOf(int cell) => cell ~/ 27 * 3 + cell % 9 ~/ 3;
+
+  void place(int cell, int bit) {
+    _cells[cell] = bit;
+    _rows[cell ~/ 9] |= bit;
+    _columns[cell % 9] |= bit;
+    _boxes[_boxOf(cell)] |= bit;
+  }
+
+  void clear(int cell) {
+    final keep = ~_cells[cell];
+    _cells[cell] = 0;
+    _rows[cell ~/ 9] &= keep;
+    _columns[cell % 9] &= keep;
+    _boxes[_boxOf(cell)] &= keep;
+  }
+
+  /// Quantas soluções existem, parando ao chegar em [limit].
+  int count(int limit) {
+    var bestCell = -1;
+    var bestCandidates = 0;
+    var bestSize = 10;
+    for (var cell = 0; cell < 81; cell++) {
+      if (_cells[cell] != 0) continue;
+      final candidates =
+          _allValues &
+          ~(_rows[cell ~/ 9] | _columns[cell % 9] | _boxes[_boxOf(cell)]);
+      if (candidates == 0) return 0;
+      var size = 0;
+      for (var rest = candidates; rest != 0; rest &= rest - 1) {
+        size++;
       }
-      if (bestCandidates?.length == 1) break;
+      if (size < bestSize) {
+        bestCell = cell;
+        bestCandidates = candidates;
+        bestSize = size;
+        if (size == 1) break;
+      }
     }
+    if (bestCell < 0) return 1;
 
-    if (bestCandidates == null) return 1;
     var solutions = 0;
-    for (final value in bestCandidates) {
-      grid[bestRow][bestColumn] = value;
-      solutions += _countSolutions(grid, limit: limit - solutions);
-      grid[bestRow][bestColumn] = 0;
+    for (var rest = bestCandidates; rest != 0; rest &= rest - 1) {
+      place(bestCell, rest & -rest);
+      solutions += count(limit - solutions);
+      clear(bestCell);
       if (solutions >= limit) return solutions;
     }
     return solutions;
-  }
-
-  static bool _isAvailable(
-    List<List<int>> grid,
-    int row,
-    int column,
-    int value,
-  ) {
-    for (var index = 0; index < _side; index++) {
-      if (grid[row][index] == value || grid[index][column] == value) {
-        return false;
-      }
-    }
-    final boxRow = row ~/ _boxSide * _boxSide;
-    final boxColumn = column ~/ _boxSide * _boxSide;
-    for (var boxR = boxRow; boxR < boxRow + _boxSide; boxR++) {
-      for (var boxC = boxColumn; boxC < boxColumn + _boxSide; boxC++) {
-        if (grid[boxR][boxC] == value) return false;
-      }
-    }
-    return true;
   }
 }

@@ -9,6 +9,8 @@ import '../services/alarm_service.dart';
 import '../services/user_preferences.dart';
 import '../theme/app_colors.dart';
 import '../widgets/upcoming_alarm_banner.dart';
+import '../services/offline_write.dart';
+import '../widgets/dispose_after_close.dart';
 
 class AlarmsPage extends StatefulWidget {
   const AlarmsPage({super.key});
@@ -333,7 +335,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
                                 'updatedAt': FieldValue.serverTimestamp(),
                                 if (existing == null)
                                   'createdAt': FieldValue.serverTimestamp(),
-                              }, SetOptions(merge: true));
+                              }, SetOptions(merge: true)).orQueued();
                             } catch (_) {
                               await AlarmService.cancel(
                                 notificationId,
@@ -373,7 +375,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
         ),
       ),
     );
-    title.dispose();
+    title.disposeAfterClose();
   }
 
   static DateTime? _skipUntil(Map<String, dynamic> data) {
@@ -482,7 +484,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
           await alarm.reference.update({
             'enabled': true,
             'skipUntil': FieldValue.delete(),
-          });
+          }).orQueued();
         case 'skip':
           final next = AlarmService.nextRepeat(scheduledAt, repeatDays);
           await AlarmService.cancel(notificationId, repeatDays: repeatDays);
@@ -496,14 +498,14 @@ class _AlarmsPageState extends State<AlarmsPage> {
           await alarm.reference.update({
             'enabled': true,
             'skipUntil': Timestamp.fromDate(next),
-          });
+          }).orQueued();
           _showMessage('Pulando só a próxima vez.');
         default:
           await AlarmService.cancel(notificationId, repeatDays: repeatDays);
           await alarm.reference.update({
             'enabled': false,
             'skipUntil': FieldValue.delete(),
-          });
+          }).orQueued();
       }
     } catch (error) {
       _showMessage('Não foi possível atualizar o alarme: $error');
@@ -524,7 +526,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
                 .cast<int>();
         await AlarmService.cancel(notificationId, repeatDays: repeatDays);
       }
-      await alarm.reference.delete();
+      await alarm.reference.delete().orQueued();
     } catch (error) {
       _showMessage('Não foi possível excluir o alarme: $error');
     }
@@ -696,65 +698,70 @@ class _AlarmsPageState extends State<AlarmsPage> {
                                 : const Color(0xFFD6D1C9),
                           ),
                         ),
-                        child: ListTile(
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(22),
-                          ),
-                          onTap: _saving ? null : () => _openEditor(alarm),
-                          leading: CircleAvatar(
-                            backgroundColor: active
-                                ? AppColors.orange.withValues(alpha: .14)
-                                : AppColors.muted.withValues(alpha: .14),
-                            foregroundColor: active
-                                ? AppColors.orange
-                                : AppColors.muted,
-                            child: Icon(
-                              active
-                                  ? Icons.alarm_rounded
-                                  : Icons.alarm_off_rounded,
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: ListTile(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(22),
                             ),
-                          ),
-                          title: Text(
-                            data['title'] as String? ?? 'Alarme',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: active ? AppColors.ink : AppColors.muted,
+                            onTap: _saving ? null : () => _openEditor(alarm),
+                            leading: CircleAvatar(
+                              backgroundColor: active
+                                  ? AppColors.orange.withValues(alpha: .14)
+                                  : AppColors.muted.withValues(alpha: .14),
+                              foregroundColor: active
+                                  ? AppColors.orange
+                                  : AppColors.muted,
+                              child: Icon(
+                                active
+                                    ? Icons.alarm_rounded
+                                    : Icons.alarm_off_rounded,
+                              ),
                             ),
-                          ),
-                          subtitle: Text(
-                            scheduledAt == null
-                                ? 'Data indisponível'
-                                : repeatDays.isEmpty
-                                ? '${_formatDateTime(scheduledAt)}${isPast ? ' · já passou, toque para reutilizar' : ''}'
-                                : '${_formatTime(scheduledAt)} · ${repeatDays.length == 7 ? 'Todos os dias' : repeatDays.map((day) => _weekdays[day - 1]).join(', ')}'
-                                      '${!enabled
-                                          ? ' · desligado'
-                                          : skipUntil != null
-                                          ? ' · pulando ${_weekdays[skipUntil.weekday - 1]} ${_formatDateTime(skipUntil)}'
-                                          : ''}',
-                          ),
-                          trailing: Wrap(
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Switch(
-                                value: enabled && !isPast,
-                                onChanged: _saving
-                                    ? null
-                                    : isPast
-                                    // Reativar um alarme que já passou =
-                                    // escolher um novo horário.
-                                    ? (_) => _openEditor(alarm)
-                                    : (value) => _setEnabled(alarm, value),
+                            title: Text(
+                              data['title'] as String? ?? 'Alarme',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: active ? AppColors.ink : AppColors.muted,
                               ),
-                              IconButton(
-                                tooltip: 'Excluir alarme',
-                                onPressed: _saving
-                                    ? null
-                                    : () => _delete(alarm),
-                                color: Colors.redAccent,
-                                icon: const Icon(Icons.delete_outline_rounded),
-                              ),
-                            ],
+                            ),
+                            subtitle: Text(
+                              scheduledAt == null
+                                  ? 'Data indisponível'
+                                  : repeatDays.isEmpty
+                                  ? '${_formatDateTime(scheduledAt)}${isPast ? ' · já passou, toque para reutilizar' : ''}'
+                                  : '${_formatTime(scheduledAt)} · ${repeatDays.length == 7 ? 'Todos os dias' : repeatDays.map((day) => _weekdays[day - 1]).join(', ')}'
+                                        '${!enabled
+                                            ? ' · desligado'
+                                            : skipUntil != null
+                                            ? ' · pulando ${_weekdays[skipUntil.weekday - 1]} ${_formatDateTime(skipUntil)}'
+                                            : ''}',
+                            ),
+                            trailing: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Switch(
+                                  value: enabled && !isPast,
+                                  onChanged: _saving
+                                      ? null
+                                      : isPast
+                                      // Reativar um alarme que já passou =
+                                      // escolher um novo horário.
+                                      ? (_) => _openEditor(alarm)
+                                      : (value) => _setEnabled(alarm, value),
+                                ),
+                                IconButton(
+                                  tooltip: 'Excluir alarme',
+                                  onPressed: _saving
+                                      ? null
+                                      : () => _delete(alarm),
+                                  color: Colors.redAccent,
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       );

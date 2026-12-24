@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
 import '../services/user_preferences.dart';
+import '../services/offline_write.dart';
+import '../widgets/dispose_after_close.dart';
 
 class CounterPage extends StatefulWidget {
   const CounterPage({super.key});
@@ -68,7 +70,7 @@ class _CounterPageState extends State<CounterPage> {
         ],
       ),
     );
-    controller.dispose();
+    controller.disposeAfterClose();
     return name;
   }
 
@@ -82,21 +84,27 @@ class _CounterPageState extends State<CounterPage> {
       'value': value,
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
-    });
+    }).orQueued();
     if (resetQuick && mounted) setState(() => _quickValue = 0);
   }
 
+  /// `increment` em vez de transação: transações falham sem internet.
   Future<void> _change(
     DocumentReference<Map<String, dynamic>> ref,
     int amount,
-  ) => FirebaseFirestore.instance.runTransaction((transaction) async {
-    final snapshot = await transaction.get(ref);
-    final current = (snapshot.data()?['value'] as num?)?.toInt() ?? 0;
-    transaction.update(ref, {
-      'value': (current + amount).clamp(0, 999999999),
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
-  });
+  ) async {
+    try {
+      await ref.update({
+        'value': FieldValue.increment(amount),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }).orQueued();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Não foi possível atualizar: $error')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -229,7 +237,7 @@ class _CounterPageState extends State<CounterPage> {
             style: IconButton.styleFrom(foregroundColor: Colors.redAccent),
             onPressed: () async {
               if (await UserPreferences.confirmDelete(context, 'contador')) {
-                await doc.reference.delete();
+                await doc.reference.delete().orQueued();
               }
             },
             icon: const Icon(Icons.delete_outline_rounded),

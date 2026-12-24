@@ -11,6 +11,7 @@ import 'package:timezone/timezone.dart' as tz;
 import '../services/alarm_service.dart';
 import '../theme/app_colors.dart';
 import '../services/day_key.dart';
+import '../services/offline_write.dart';
 
 enum _Phase { focus, rest }
 
@@ -90,7 +91,7 @@ class _FocusPageState extends State<FocusPage> {
         await _focusDocs.doc(dayKey(DateTime.now())).set({
           'sessions': FieldValue.increment(1),
           'minutes': FieldValue.increment(minutes),
-        }, SetOptions(merge: true));
+        }, SetOptions(merge: true)).orQueued();
       } catch (_) {}
     }
     if (mounted) {

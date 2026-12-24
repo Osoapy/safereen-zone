@@ -98,7 +98,7 @@ abstract final class TaskReminders {
     notificationDetails: _details,
     androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
     matchDateTimeComponents: repeat,
-    payload: 'task:$id',
+    payload: '$_payloadPrefix$id',
   );
 
   /// Cancela o lembrete único e todas as repetições possíveis.
@@ -117,6 +117,38 @@ abstract final class TaskReminders {
       at: at,
       days: (data['reminderDays'] as List<dynamic>? ?? const []).cast<int>(),
     );
+  }
+
+  static const _payloadPrefix = 'task:';
+
+  /// Ids de lembretes de tarefas agendados agora no aparelho.
+  static Future<Set<int>> scheduledIds() async {
+    if (!supported) return const {};
+    await AlarmService.initialize();
+    final pending = await _plugin.pendingNotificationRequests();
+    return {
+      for (final request in pending)
+        if (request.payload?.startsWith(_payloadPrefix) ?? false) request.id,
+    };
+  }
+
+  /// Ids que a tarefa deve ter agendados (vazio se não há o que lembrar).
+  static Set<int> expectedIds(Map<String, dynamic> data) {
+    final id = data['reminderId'] as int?;
+    final reminder = fromData(data);
+    if (id == null || reminder == null || !reminder.isActive) return const {};
+    if (reminder.repeats) return {for (final day in reminder.days) id + day};
+    return data['done'] == true ? const {} : {id};
+  }
+
+  /// Cancela lembretes de tarefas excluídas ou mudadas em outro celular.
+  static Future<void> cancelStale({
+    required Set<int> scheduled,
+    required Set<int> expected,
+  }) async {
+    for (final id in scheduled.difference(expected)) {
+      await _plugin.cancel(id: id);
+    }
   }
 
   /// Reagenda os lembretes da conta neste aparelho (celular novo etc.).

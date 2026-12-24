@@ -12,7 +12,8 @@ import java.io.File
  *  1. arquivo escolhido pelo usuário (copiado para dentro do app);
  *  2. conta mestre: a música do repositório (raw/safereen_alarm_v2);
  *  3. demais contas: raw/alarm_default (faixa NCS), se existir no build;
- *  4. som de alarme padrão do Android.
+ *  4. som de alarme padrão do Android;
+ *  5. a música do repositório, se nenhum dos anteriores abrir.
  */
 object AlarmSound {
     private const val PREFS = "safereen_alarm_sound"
@@ -22,9 +23,9 @@ object AlarmSound {
     const val MAX_BYTES = 30 * 1024 * 1024
 
     private fun prefs(context: Context) =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        AlarmStorage.prefs(context, PREFS)
 
-    private fun customFile(context: Context) = File(context.filesDir, CUSTOM_FILE)
+    private fun customFile(context: Context) = AlarmStorage.file(context, CUSTOM_FILE)
 
     fun setMaster(context: Context, master: Boolean) {
         prefs(context).edit().putBoolean(KEY_MASTER, master).apply()
@@ -37,7 +38,8 @@ object AlarmSound {
     /** Salva o arquivo escolhido; lança se não for um áudio que o Android toca. */
     fun setCustom(context: Context, bytes: ByteArray, name: String) {
         require(bytes.size <= MAX_BYTES) { "Arquivo grande demais (máx. 30 MB)" }
-        val temp = File(context.filesDir, "$CUSTOM_FILE.tmp")
+        val target = customFile(context)
+        val temp = File(target.path + ".tmp")
         temp.writeBytes(bytes)
         val player = MediaPlayer()
         try {
@@ -49,7 +51,6 @@ object AlarmSound {
         } finally {
             player.release()
         }
-        val target = customFile(context)
         target.delete()
         check(temp.renameTo(target)) { "Não foi possível salvar o arquivo" }
         prefs(context).edit().putString(KEY_CUSTOM_NAME, name).apply()
@@ -65,16 +66,21 @@ object AlarmSound {
         val list = mutableListOf<Uri>()
         val custom = customFile(context)
         if (custom.exists()) list += Uri.fromFile(custom)
-        if (prefs(context).getBoolean(KEY_MASTER, false)) {
+        val master = prefs(context).getBoolean(KEY_MASTER, false)
+        if (master) {
             list += rawUri(context, R.raw.safereen_alarm_v2)
         } else {
             @Suppress("DiscouragedApi")
             val ncs = context.resources.getIdentifier("alarm_default", "raw", context.packageName)
             if (ncs != 0) list += rawUri(context, ncs)
         }
-        RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_ALARM)?.let { list += it }
+        // Antes do primeiro desbloqueio os sons do sistema podem não abrir.
+        runCatching { RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_ALARM) }
+            .getOrNull()?.let { list += it }
         RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)?.let { list += it }
         RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)?.let { list += it }
+        // Vem no APK e abre sempre: o alarme nunca fica sem som.
+        if (!master) list += rawUri(context, R.raw.safereen_alarm_v2)
         return list
     }
 

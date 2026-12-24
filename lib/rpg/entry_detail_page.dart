@@ -28,6 +28,10 @@ class EntryDetailPage extends StatefulWidget {
 class _EntryDetailPageState extends State<EntryDetailPage> {
   final _repo = RpgRepository();
   late final _entry = _repo.watchEntry(widget.campaignId, widget.entryId);
+  late final _image = _repo.watchImage(widget.campaignId, widget.entryId);
+
+  /// Última imagem inteira recebida, para o editor.
+  Uint8List? _fullImage;
   late final _categories = _repo.watchCategories(widget.campaignId);
 
   Future<void> _edit(RpgEntry entry, List<RpgCategory> categories) =>
@@ -38,6 +42,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
             campaignId: widget.campaignId,
             categories: categories,
             entry: entry,
+            image: entry.thumb == null ? null : _fullImage ?? entry.thumb,
           ),
         ),
       );
@@ -94,11 +99,22 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                           borderRadius: BorderRadius.circular(26),
                           child: AspectRatio(
                             aspectRatio: 1,
-                            child: RpgPortrait(
-                              entry: entry,
-                              fallbackIcon:
-                                  category?.iconData ?? Icons.person_rounded,
-                              iconSize: 80,
+                            // A miniatura aparece na hora; a inteira entra
+                            // por cima quando chega.
+                            child: StreamBuilder<Uint8List?>(
+                              stream: _image,
+                              builder: (context, full) {
+                                _fullImage = full.data;
+                                return RpgPortrait(
+                                  image: entry.thumb == null
+                                      ? null
+                                      : full.data ?? entry.thumb,
+                                  fallbackIcon:
+                                      category?.iconData ??
+                                      Icons.person_rounded,
+                                  iconSize: 80,
+                                );
+                              },
                             ),
                           ),
                         ),

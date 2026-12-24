@@ -51,6 +51,12 @@ object AlarmScheduler {
         AlarmUpcoming.unplan(context, id)
     }
 
+    /** Tira tudo do aparelho (saiu da conta), inclusive adiamentos. */
+    fun cancelAll(context: Context) {
+        for (alarm in AlarmStore.all(context)) cancel(context, alarm.id)
+        AlarmUpcoming.clearSkips(context)
+    }
+
     /** Chamado no boot, ao atualizar o app ou mudar hora/fuso. */
     fun rescheduleAll(context: Context) {
         if (!canScheduleExact(context)) return

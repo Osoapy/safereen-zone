@@ -16,6 +16,7 @@ import '../flashcards/flashcard_repository.dart';
 import '../flashcards/flashcards_page.dart';
 import '../rpg/rpg_home_page.dart';
 import '../rpg/rpg_models.dart';
+import '../services/account_sync.dart';
 import '../services/alarm_service.dart';
 import '../services/media_codec.dart';
 import '../services/task_reminders.dart';
@@ -42,12 +43,16 @@ class _MainShellState extends State<MainShell> {
   Uint8List? _avatarBytes;
   final _search = TextEditingController();
   String _query = '';
+  late final AppLifecycleListener _lifecycle;
+  DateTime _lastSync = DateTime.now();
+  bool _syncing = false;
 
   @override
   void initState() {
     super.initState();
     _loadAvatar();
-    _syncAlarms();
+    _syncAlarms().whenComplete(FlashcardReminder.refresh);
+    _lifecycle = AppLifecycleListener(onResume: _syncOnResume);
     if (kReleaseMode) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => UpdatePrompt.checkOnLaunch(context),
@@ -57,6 +62,7 @@ class _MainShellState extends State<MainShell> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -72,49 +78,65 @@ class _MainShellState extends State<MainShell> {
     if (mounted) setState(() => _avatarBytes = bytes);
   }
 
-  /// Garante que os alarmes da conta estão agendados neste aparelho.
+  /// Deixa os alarmes, timers e lembretes deste aparelho iguais aos da conta.
   Future<void> _syncAlarms() async {
     final user = FirebaseAuth.instance.currentUser;
-    final uid = user?.uid;
-    if (uid == null || kIsWeb) return;
+    if (user == null || kIsWeb || _syncing) return;
+    _syncing = true;
+    _lastSync = DateTime.now();
+    final account = AccountSync(
+      FirebaseFirestore.instance.collection('users').doc(user.uid),
+    );
     try {
       await AlarmService.setMasterSound(RpgAccess.isMaster(user));
       // Antes de reagendar: registra os alarmes pulados pela notificação.
       await AlarmUpcoming.reconcile();
-      final alarms = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(uid)
-          .collection('alarms')
-          .get();
-      await AlarmService.syncAll(
-        alarms.docs.map(
-          (doc) => {
-            ...doc.data(),
-            'scheduledAt': (doc.data()['scheduledAt'] as Timestamp?)?.toDate(),
-            'skipUntil': (doc.data()['skipUntil'] as Timestamp?)?.toDate(),
-          },
-        ),
-      );
-    } catch (_) {
+      // Lido antes da conta: um alarme criado durante a sincronização não
+      // pode parecer sobra e ser cancelado.
+      final scheduled = await AlarmService.scheduledIds();
+      final alarms = await account.alarms(DateTime.now());
+      final expected = alarms.expected;
+      if (expected != null) {
+        await AlarmService.cancelStale(
+          scheduled: scheduled,
+          expected: expected,
+        );
+      }
+      if (!_sameUser(user)) return;
+      await AlarmService.syncAll(alarms.data);
+    } catch (error) {
       // Sem rede: os alarmes já agendados continuam valendo.
+      debugPrint('Falha ao sincronizar os alarmes: $error');
+    } finally {
+      _syncing = false;
     }
     try {
-      final tasks = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(uid)
-          .collection('tasks')
-          .where('reminderId', isNull: false)
-          .get();
-      await TaskReminders.syncAll(
-        tasks.docs.map(
-          (doc) => {
-            ...doc.data(),
-            'reminderAt': (doc.data()['reminderAt'] as Timestamp?)?.toDate(),
-          },
-        ),
-      );
-    } catch (_) {}
-    await FlashcardReminder.refresh();
+      final scheduled = await TaskReminders.scheduledIds();
+      final reminders = await account.reminders();
+      final expected = reminders.expected;
+      if (expected != null) {
+        await TaskReminders.cancelStale(
+          scheduled: scheduled,
+          expected: expected,
+        );
+      }
+      if (!_sameUser(user)) return;
+      await TaskReminders.syncAll(reminders.data);
+    } catch (error) {
+      debugPrint('Falha ao sincronizar os lembretes: $error');
+    }
+  }
+
+  /// Saiu da conta no meio da sincronização? Então não agenda mais nada.
+  bool _sameUser(User user) =>
+      FirebaseAuth.instance.currentUser?.uid == user.uid;
+
+  /// Voltou ao app: pega o que mudou em outro celular.
+  void _syncOnResume() {
+    if (DateTime.now().difference(_lastSync) < const Duration(minutes: 5)) {
+      return;
+    }
+    _syncAlarms();
   }
 
   Future<void> _openAccount() async {
@@ -304,6 +326,7 @@ class _MainShellState extends State<MainShell> {
                                       key: 'contadores contador',
                                       card: _AppCard(
                                         title: 'Contadores',
+                                        color: AppColors.orange,
                                         description:
                                             'Crie e acompanhe tudo que importa para você.',
                                         icon: Icons.add_chart_rounded,
@@ -323,6 +346,7 @@ class _MainShellState extends State<MainShell> {
                                       key: 'lista de tarefas tarefas ordenar',
                                       card: _AppCard(
                                         title: 'Lista de tarefas',
+                                        color: AppColors.green,
                                         description:
                                             'Organize e reordene tarefas com números automáticos.',
                                         icon:
@@ -343,6 +367,7 @@ class _MainShellState extends State<MainShell> {
                                       key: 'meu diário journal notas',
                                       card: _AppCard(
                                         title: 'Meu diário',
+                                        color: AppColors.purple,
                                         description:
                                             'Registre seus dias, pensamentos e moods.',
                                         icon: Icons.auto_stories_rounded,
@@ -362,6 +387,7 @@ class _MainShellState extends State<MainShell> {
                                       key: 'sudoku números jogo quebra cabeça',
                                       card: _AppCard(
                                         title: 'Sudoku',
+                                        color: AppColors.blue,
                                         description:
                                             'Gere desafios novos em três níveis de dificuldade.',
                                         icon: Icons.grid_on_rounded,
@@ -381,6 +407,7 @@ class _MainShellState extends State<MainShell> {
                                       key: 'alarmes despertador música',
                                       card: _AppCard(
                                         title: 'Alarmes',
+                                        color: AppColors.coral,
                                         description:
                                             'Agende alarmes com sua música personalizada.',
                                         icon: Icons.alarm_rounded,
@@ -401,6 +428,7 @@ class _MainShellState extends State<MainShell> {
                                           'timer cronômetro contagem regressiva',
                                       card: _AppCard(
                                         title: 'Timer',
+                                        color: AppColors.teal,
                                         description:
                                             'Timers salvos que tocam o alarme no zero.',
                                         icon: Icons.hourglass_bottom_rounded,
@@ -421,6 +449,7 @@ class _MainShellState extends State<MainShell> {
                                           'flashcards cartas estudo morse capitais decks',
                                       card: _AppCard(
                                         title: 'Flashcards',
+                                        color: AppColors.pink,
                                         description:
                                             'Decks com repetição espaçada. Morse já vem pronto.',
                                         icon: Icons.style_rounded,
@@ -441,6 +470,7 @@ class _MainShellState extends State<MainShell> {
                                       key: 'foco pomodoro timer estudo',
                                       card: _AppCard(
                                         title: 'Foco',
+                                        color: AppColors.ochre,
                                         description:
                                             'Timer Pomodoro com pausas e sessões do dia.',
                                         icon: Icons.timer_rounded,
@@ -460,6 +490,7 @@ class _MainShellState extends State<MainShell> {
                                       key: 'gastos dinheiro despesas finanças',
                                       card: _AppCard(
                                         title: 'Gastos',
+                                        color: AppColors.olive,
                                         description:
                                             'Anote despesas e veja o total do mês.',
                                         icon: Icons
@@ -483,6 +514,7 @@ class _MainShellState extends State<MainShell> {
                                           'launcher tela inicial home relógio papel de parede ícones',
                                       card: _AppCard(
                                         title: 'Launcher',
+                                        color: AppColors.indigo,
                                         description:
                                             'Tela inicial com relógio, favoritos e busca.',
                                         icon: Icons.home_rounded,
@@ -505,6 +537,7 @@ class _MainShellState extends State<MainShell> {
                                           'teclado digitar emoji gif idioma vibração',
                                       card: _AppCard(
                                         title: 'Teclado',
+                                        color: AppColors.terracotta,
                                         description:
                                             'Seu teclado com emojis, GIFs e três idiomas.',
                                         icon: Icons.keyboard_rounded,
@@ -528,6 +561,7 @@ class _MainShellState extends State<MainShell> {
                                       key: 'grimório rpg campanhas npcs',
                                       card: _AppCard(
                                         title: 'Grimório',
+                                        color: AppColors.wine,
                                         description:
                                             'Campanhas, NPCs, locais e vozes.',
                                         icon: Icons.auto_stories_rounded,
@@ -543,6 +577,7 @@ class _MainShellState extends State<MainShell> {
                                     key: 'configurações ajustes preferências',
                                     card: _AppCard(
                                       title: 'Configurações',
+                                      color: AppColors.ink,
                                       description:
                                           'Personalize os apps e suas preferências.',
                                       icon: Icons.tune_rounded,
@@ -595,9 +630,7 @@ class _MainShellState extends State<MainShell> {
                                               MediaQuery.withClampedTextScaling(
                                                 minScaleFactor: 1,
                                                 maxScaleFactor: 1.2,
-                                                child: item.$2.card.atPosition(
-                                                  item.$1,
-                                                ),
+                                                child: item.$2.card,
                                               ),
                                         ),
                                       )
@@ -626,31 +659,19 @@ class _AppCard extends StatelessWidget {
     required this.description,
     required this.icon,
     required this.onTap,
-    this.position = 0,
+    required this.color,
   });
-  static const _palette = [
-    AppColors.orange,
-    AppColors.green,
-    AppColors.purple,
-    AppColors.ink,
-  ];
   final String title;
   final String description;
   final IconData icon;
   final VoidCallback onTap;
-  final int position;
 
-  _AppCard atPosition(int index) => _AppCard(
-    title: title,
-    description: description,
-    icon: icon,
-    onTap: onTap,
-    position: index,
-  );
+  /// Fixa por app: não muda quando outros são escondidos ou na busca.
+  final Color color;
 
   @override
   Widget build(BuildContext context) => Material(
-    color: _palette[position % _palette.length],
+    color: color,
     borderRadius: BorderRadius.circular(30),
     clipBehavior: Clip.antiAlias,
     child: InkWell(

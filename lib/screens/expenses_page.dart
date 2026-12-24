@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../services/user_preferences.dart';
 import '../theme/app_colors.dart';
+import '../services/offline_write.dart';
+import '../widgets/dispose_after_close.dart';
 
 /// Formata centavos como "R$ 1.234,56".
 String formatCents(int cents) {
@@ -194,8 +196,8 @@ class _ExpensesPageState extends State<ExpensesPage> {
     );
     final cents = parseCents(amount.text);
     final text = description.text.trim();
-    amount.dispose();
-    description.dispose();
+    amount.disposeAfterClose();
+    description.disposeAfterClose();
     if (ok != true || cents == null) return;
     final values = {
       'amount': cents,
@@ -208,10 +210,10 @@ class _ExpensesPageState extends State<ExpensesPage> {
         await _expenses.add({
           ...values,
           'createdAt': FieldValue.serverTimestamp(),
-        });
+        }).orQueued();
         setState(() => _month = DateTime(date.year, date.month));
       } else {
-        await doc.reference.update(values);
+        await doc.reference.update(values).orQueued();
       }
     } catch (error) {
       _message('Não foi possível salvar: $error');
@@ -221,7 +223,7 @@ class _ExpensesPageState extends State<ExpensesPage> {
   Future<void> _delete(QueryDocumentSnapshot<Map<String, dynamic>> doc) async {
     try {
       if (!await UserPreferences.confirmDelete(context, 'gasto')) return;
-      await doc.reference.delete();
+      await doc.reference.delete().orQueued();
     } catch (error) {
       _message('Não foi possível excluir: $error');
     }
@@ -412,37 +414,40 @@ class _ExpensesPageState extends State<ExpensesPage> {
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: AppColors.sand),
         ),
-        child: ListTile(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          onTap: () => _edit(doc),
-          leading: CircleAvatar(
-            backgroundColor: AppColors.orange.withValues(alpha: .14),
-            foregroundColor: AppColors.orange,
-            child: Icon(_categories[category] ?? Icons.more_horiz_rounded),
-          ),
-          title: Text(
-            description.isEmpty ? category : description,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-          subtitle: Text(
-            '${date == null ? '' : '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')} · '}$category',
-          ),
-          trailing: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                formatCents((data['amount'] as num).toInt()),
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              IconButton(
-                tooltip: 'Excluir gasto',
-                color: Colors.redAccent,
-                onPressed: () => _delete(doc),
-                icon: const Icon(Icons.delete_outline_rounded),
-              ),
-            ],
+        child: Material(
+          type: MaterialType.transparency,
+          child: ListTile(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+            onTap: () => _edit(doc),
+            leading: CircleAvatar(
+              backgroundColor: AppColors.orange.withValues(alpha: .14),
+              foregroundColor: AppColors.orange,
+              child: Icon(_categories[category] ?? Icons.more_horiz_rounded),
+            ),
+            title: Text(
+              description.isEmpty ? category : description,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              '${date == null ? '' : '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')} · '}$category',
+            ),
+            trailing: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  formatCents((data['amount'] as num).toInt()),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                IconButton(
+                  tooltip: 'Excluir gasto',
+                  color: Colors.redAccent,
+                  onPressed: () => _delete(doc),
+                  icon: const Icon(Icons.delete_outline_rounded),
+                ),
+              ],
+            ),
           ),
         ),
       ),

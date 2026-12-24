@@ -5,22 +5,30 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../services/media_codec.dart';
 import 'rpg_models.dart';
+import '../services/offline_write.dart';
 
 /// Acesso ao Firestore do módulo de RPG.
 ///
 /// Estrutura (coberta pela regra `match /rpg/{uid}/{document=**}`):
 ///   rpg/{uid}/campaigns/{campaignId}
 ///     categories/{categoryId}
-///     entries/{entryId}               (imagem JPEG comprimida, em base64)
+///     entries/{entryId}               (com miniatura JPEG, em base64)
+///       media/image                   (imagem inteira, em base64)
 ///       media/voice                   (áudio AAC, em base64)
+///
+/// A lista de fichas só baixa as miniaturas; a imagem inteira e a voz vêm
+/// ao abrir a ficha.
 ///
 /// Sem Firebase Storage (exige plano pago); por isso os limites de tamanho.
 /// O cache offline do Firestore mantém tudo disponível sem internet.
 class RpgRepository {
-  RpgRepository() : _uid = FirebaseAuth.instance.currentUser!.uid;
+  /// [db] e [uid] só mudam nos testes.
+  RpgRepository({FirebaseFirestore? db, String? uid})
+    : _db = db ?? FirebaseFirestore.instance,
+      _uid = uid ?? FirebaseAuth.instance.currentUser!.uid;
 
   final String _uid;
-  final _db = FirebaseFirestore.instance;
+  final FirebaseFirestore _db;
 
   CollectionReference<Map<String, dynamic>> get _campaigns =>
       _db.collection('rpg').doc(_uid).collection('campaigns');
@@ -35,6 +43,11 @@ class RpgRepository {
     String campaignId,
     String entryId,
   ) => _entries(campaignId).doc(entryId).collection('media').doc('voice');
+
+  DocumentReference<Map<String, dynamic>> _image(
+    String campaignId,
+    String entryId,
+  ) => _entries(campaignId).doc(entryId).collection('media').doc('image');
 
   // ---------- Campanhas ----------
 
@@ -64,7 +77,7 @@ class RpgRepository {
         'order': index,
       });
     }
-    await batch.commit();
+    await batch.commit().orQueued();
     return doc.id;
   }
 
@@ -73,12 +86,13 @@ class RpgRepository {
         'name': name,
         'description': description,
         'updatedAt': FieldValue.serverTimestamp(),
-      });
+      }).orQueued();
 
   Future<void> deleteCampaign(String id) async {
     final refs = <DocumentReference>[];
     for (final entry in (await _entries(id).get()).docs) {
       refs.add(_voice(id, entry.id));
+      refs.add(_image(id, entry.id));
       refs.add(entry.reference);
     }
     refs.addAll((await _categories(id).get()).docs.map((d) => d.reference));
@@ -112,7 +126,7 @@ class RpgRepository {
       'name': name,
       'icon': icon,
       'order': ?order,
-    }, SetOptions(merge: true));
+    }, SetOptions(merge: true)).orQueued();
     _touch(campaignId);
   }
 
@@ -126,7 +140,7 @@ class RpgRepository {
       batch.update(doc.reference, {'categoryId': null});
     }
     batch.delete(_categories(campaignId).doc(categoryId));
-    await batch.commit();
+    await batch.commit().orQueued();
   }
 
   // ---------- Fichas ----------
@@ -167,9 +181,21 @@ class RpgRepository {
       'updatedAt': FieldValue.serverTimestamp(),
       if (id == null) 'createdAt': FieldValue.serverTimestamp(),
       if (id == null && voice == null) 'hasVoice': false,
-      if (image != null) 'image': image.isEmpty ? FieldValue.delete() : image,
     };
-    await ref.set(data, SetOptions(merge: true));
+    final batch = _db.batch();
+    if (image != null) {
+      final bytes = MediaCodec.decode(image);
+      data['image'] = FieldValue.delete(); // formato antigo
+      if (bytes == null) {
+        data['thumb'] = FieldValue.delete();
+        batch.delete(_image(campaignId, ref.id));
+      } else {
+        data['thumb'] = MediaCodec.encode(await MediaCodec.thumbnail(bytes));
+        batch.set(_image(campaignId, ref.id), {'image': image});
+      }
+    }
+    batch.set(ref, data, SetOptions(merge: true));
+    await batch.commit().orQueued();
     if (voice != null) await saveVoice(campaignId, ref.id, voice, voiceMs);
     _touch(campaignId);
     return ref.id;
@@ -178,9 +204,47 @@ class RpgRepository {
   Future<void> deleteEntry(String campaignId, String entryId) async {
     await _deleteAll([
       _voice(campaignId, entryId),
+      _image(campaignId, entryId),
       _entries(campaignId).doc(entryId),
     ]);
     _touch(campaignId);
+  }
+
+  /// Imagem inteira da ficha, ou null se não tem (ou é do formato antigo).
+  Stream<Uint8List?> watchImage(String campaignId, String entryId) => _image(
+    campaignId,
+    entryId,
+  ).snapshots().map((doc) => MediaCodec.decode(doc.data()?['image']));
+
+  /// Passa as fichas antigas, com a imagem inteira dentro delas, para
+  /// miniatura + media/image. Cada ficha muda de uma vez só (transação), e só
+  /// se a imagem ainda for a mesma. Depois da primeira vez não acha nada.
+  Future<void> migrateImages(String campaignId) async {
+    while (true) {
+      final page = await _entries(
+        campaignId,
+      ).where('image', isNull: false).limit(20).get();
+      var moved = 0;
+      for (final doc in page.docs) {
+        final old = doc.data()['image'];
+        final bytes = MediaCodec.decode(old);
+        if (bytes == null) continue;
+        final thumb = MediaCodec.encode(await MediaCodec.thumbnail(bytes));
+        await _db.runTransaction((transaction) async {
+          final now = await transaction.get(doc.reference);
+          if (now.data()?['image'] != old) return;
+          transaction.set(_image(campaignId, doc.id), {
+            'image': MediaCodec.encode(bytes),
+          });
+          transaction.update(doc.reference, {
+            'thumb': thumb,
+            'image': FieldValue.delete(),
+          });
+        });
+        moved++;
+      }
+      if (moved == 0) return;
+    }
   }
 
   Future<Uint8List?> loadVoice(String campaignId, String entryId) async {
@@ -209,7 +273,7 @@ class RpgRepository {
       });
       batch.update(entry, {'hasVoice': true, 'voiceMs': durationMs});
     }
-    await batch.commit();
+    await batch.commit().orQueued();
   }
 
   Future<void> _deleteAll(List<DocumentReference> refs) async {
@@ -218,7 +282,7 @@ class RpgRepository {
       for (final ref in refs.skip(start).take(400)) {
         batch.delete(ref);
       }
-      await batch.commit();
+      await batch.commit().orQueued();
     }
   }
 }

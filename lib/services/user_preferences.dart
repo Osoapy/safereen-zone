@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import 'offline_write.dart';
+
 abstract final class UserPreferences {
   static DocumentReference<Map<String, dynamic>> get reference =>
       FirebaseFirestore.instance
@@ -22,7 +24,7 @@ abstract final class UserPreferences {
   static Future<void> set(String key, bool value) => reference.set({
     key: value,
     'updatedAt': FieldValue.serverTimestamp(),
-  }, SetOptions(merge: true));
+  }, SetOptions(merge: true)).orQueued();
 
   static Future<bool> confirmDelete(BuildContext context, String item) async {
     final data = (await reference.get()).data();

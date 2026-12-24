@@ -137,6 +137,57 @@ abstract final class AlarmService {
   static Future<void> openFullScreenSettings() =>
       _native.invokeMethod('openFullScreenIntentSettings');
 
+  /// Ids agendados agora no aparelho (alarmes e timers, sem os adiamentos).
+  static Future<Set<int>> scheduledIds() async {
+    if (!_isAndroid) return const {};
+    final ids = await _native.invokeListMethod<int>('scheduledIds');
+    return {...?ids};
+  }
+
+  /// Ids que um alarme da conta deve ter agendados: um só, ou um por dia da
+  /// semana se repetir. Vazio se está desligado ou já passou.
+  static Set<int> expectedIds(Map<String, dynamic> data, DateTime now) {
+    final id = data['notificationId'] as int?;
+    final at = data['scheduledAt'] as DateTime?;
+    if (id == null || at == null || data['enabled'] != true) return const {};
+    final days = (data['repeatDays'] as List<dynamic>? ?? const []).cast<int>();
+    if (days.isNotEmpty) return {for (final day in days) id + day};
+    return at.isAfter(now) ? {id} : const {};
+  }
+
+  /// Cancela o que estava em [scheduled] e a conta não tem mais: alarmes
+  /// desligados, editados ou excluídos em outro celular.
+  static Future<void> cancelStale({
+    required Set<int> scheduled,
+    required Set<int> expected,
+  }) async {
+    for (final id in scheduled.difference(expected)) {
+      await cancel(id);
+    }
+  }
+
+  /// Tira do aparelho todos os alarmes, timers e lembretes. Usado ao sair da
+  /// conta; nunca lança, para não impedir a saída.
+  static Future<void> clearDevice() async {
+    if (kIsWeb) return;
+    try {
+      if (_isAndroid) await _native.invokeMethod('cancelAll');
+    } catch (error) {
+      debugPrint('Falha ao cancelar os alarmes: $error');
+    }
+    try {
+      await initialize();
+      if (Platform.isWindows || Platform.isLinux) {
+        await _plugin.cancelAll();
+      } else {
+        // Mantém os avisos já na tela (ex.: a notificação do modo banco).
+        await _plugin.cancelAllPendingNotifications();
+      }
+    } catch (error) {
+      debugPrint('Falha ao cancelar os lembretes: $error');
+    }
+  }
+
   /// Reagenda no aparelho os alarmes salvos na conta. Chamado ao abrir o app:
   /// cobre celular novo, reinstalação e a migração do agendamento antigo.
   static Future<void> syncAll(Iterable<Map<String, dynamic>> alarms) async {

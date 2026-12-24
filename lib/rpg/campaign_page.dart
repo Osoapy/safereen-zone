@@ -28,6 +28,16 @@ class _CampaignPageState extends State<CampaignPage> {
   late final _entries = _repo.watchEntries(widget.campaignId);
 
   @override
+  void initState() {
+    super.initState();
+    _repo.migrateImages(widget.campaignId).catchError((Object error) {
+      // Sem rede: as fichas antigas continuam funcionando; tenta de novo
+      // na próxima vez que a campanha abrir.
+      debugPrint('Miniaturas adiadas: $error');
+    });
+  }
+
+  @override
   void dispose() {
     _search.dispose();
     super.dispose();
@@ -347,7 +357,7 @@ class _EntryCard extends StatelessWidget {
       children: [
         Expanded(
           child: RpgPortrait(
-            entry: entry,
+            image: entry.thumb,
             fallbackIcon: category?.iconData ?? Icons.person_rounded,
           ),
         ),

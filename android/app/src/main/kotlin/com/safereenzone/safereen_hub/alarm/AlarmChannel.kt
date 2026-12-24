@@ -49,6 +49,14 @@ class AlarmChannel(
                     AlarmScheduler.cancel(activity, AlarmRingingService.snoozeId(id))
                     result.success(null)
                 }
+                "cancelAll" -> {
+                    AlarmScheduler.cancelAll(activity)
+                    result.success(null)
+                }
+                // Adiamentos (ids negativos) existem só neste aparelho.
+                "scheduledIds" -> result.success(
+                    AlarmStore.all(activity).map { it.id }.filter { it > 0 },
+                )
                 "canScheduleExactAlarms" -> result.success(AlarmScheduler.canScheduleExact(activity))
                 "openExactAlarmSettings" -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
