@@ -1,13 +1,20 @@
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../rpg/rpg_models.dart';
+import '../calls/call_filter.dart';
+import '../services/account_cache.dart';
 import '../services/account_data.dart';
 import '../services/alarm_service.dart';
+import '../services/data_export.dart';
+import '../services/device_lock.dart';
+import '../services/home_widgets.dart';
+import '../services/local_store.dart';
+import '../services/master_account.dart';
 import '../services/media_codec.dart';
 import '../services/offline_write.dart';
 import '../theme/app_colors.dart';
@@ -180,7 +187,7 @@ class _AccountPageState extends State<AccountPage> {
       builder: (context) => AlertDialog(
         title: const Text('Excluir sua conta?'),
         content: const Text(
-          'Todos os seus dados serão apagados permanentemente: tarefas, diário, contadores, gastos, flashcards, alarmes, timers e perfil.',
+          'Todos os seus dados serão apagados permanentemente: tarefas, diário, contadores, notas, flashcards, alarmes, timers e perfil.',
         ),
         actions: [
           TextButton(
@@ -207,11 +214,10 @@ class _AccountPageState extends State<AccountPage> {
       );
       await AccountData.delete(
         _user.uid,
-        includeRpg: RpgAccess.isMaster(_user),
+        includeRpg: MasterAccount.isMaster(_user),
       );
       await _user.delete();
-      await AlarmService.clearDevice();
-      if (mounted) Navigator.popUntil(context, (route) => route.isFirst);
+      await _forgetDevice();
     } on FirebaseException catch (error) {
       _message(
         error.code == 'wrong-password' || error.code == 'invalid-credential'
@@ -223,11 +229,100 @@ class _AccountPageState extends State<AccountPage> {
     }
   }
 
+  Future<void> _export() async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Exportar meus dados'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 'json'),
+            child: const Text('Tudo (JSON)'),
+          ),
+          for (final MapEntry(:key, :value) in csvCollections.entries)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, key),
+              child: Text('$value (CSV)'),
+            ),
+        ],
+      ),
+    );
+    if (choice == null) return;
+    // O diário bloqueado não sai do app sem desbloquear.
+    if (DeviceLock.journalLocked &&
+        const {'json', 'journalEntries'}.contains(choice) &&
+        !await DeviceLock.authenticate('Exportar o diário')) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _busy = true);
+    try {
+      final account = FirebaseFirestore.instance
+          .collection('users')
+          .doc(_user.uid);
+      final json = choice == 'json';
+      await FilePicker.saveFile(
+        fileName: json
+            ? 'safereen-dados.json'
+            : 'safereen-${csvCollections[choice]!.toLowerCase()}.csv',
+        bytes: json
+            ? await DataExport.json(account)
+            : await DataExport.csv(account, choice),
+        mimeType: json ? 'application/json' : 'text/csv',
+      );
+    } catch (error) {
+      _message('Não foi possível exportar: $error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _signOut() async {
-    await FirebaseAuth.instance.signOut();
-    // Os alarmes e lembretes são da conta: voltam ao entrar de novo.
-    await AlarmService.clearDevice();
+    setState(() => _busy = true);
+    try {
+      if (!await AccountCache.flush()) {
+        if (!mounted) return;
+        final leave = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Há alterações não enviadas'),
+            content: const Text(
+              'Sem internet, o que você mudou por último ainda está só neste '
+              'aparelho. Se sair agora, isso se perde.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text(
+                  'Sair mesmo assim',
+                  style: TextStyle(color: Colors.redAccent),
+                ),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Continuar na conta'),
+              ),
+            ],
+          ),
+        );
+        if (leave != true) return;
+      }
+      await FirebaseAuth.instance.signOut();
+      await _forgetDevice();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Tira da conta tudo o que ficou no aparelho. Os alarmes e lembretes voltam
+  /// ao entrar de novo.
+  Future<void> _forgetDevice() async {
     if (mounted) Navigator.popUntil(context, (route) => route.isFirst);
+    await AlarmService.clearDevice();
+    await HomeWidgets.clear();
+    await CallFilter.clear();
+    await LocalStore.clearAccount();
+    await AccountCache.clear();
   }
 
   String _firebaseMessage(String code) => switch (code) {
@@ -259,7 +354,7 @@ class _AccountPageState extends State<AccountPage> {
                     children: [
                       CircleAvatar(
                         radius: 54,
-                        backgroundColor: AppColors.purple,
+                        backgroundColor: AppColors.violet,
                         foregroundColor: Colors.white,
                         backgroundImage: _avatarBytes != null
                             ? MemoryImage(_avatarBytes!)
@@ -307,6 +402,12 @@ class _AccountPageState extends State<AccountPage> {
                   icon: Icons.logout_rounded,
                   title: 'Sair da conta',
                   onTap: _signOut,
+                ),
+                _AccountAction(
+                  icon: Icons.download_rounded,
+                  title: 'Exportar meus dados',
+                  subtitle: 'Tudo em JSON, ou uma lista em CSV',
+                  onTap: _export,
                 ),
                 const Divider(height: 34),
                 _AccountAction(

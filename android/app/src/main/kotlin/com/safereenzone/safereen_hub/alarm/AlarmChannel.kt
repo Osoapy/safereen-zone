@@ -39,6 +39,10 @@ class AlarmChannel(
                             title = call.argument<String>("title") ?: "Alarme",
                             triggerAt = call.argument<Number>("triggerAt")!!.toLong(),
                             weekly = call.argument<Boolean>("weekly") ?: false,
+                            gradual = call.argument<Boolean>("gradual") ?: false,
+                            snoozeMinutes = call.argument<Int>("snoozeMinutes")
+                                ?: StoredAlarm.DEFAULT_SNOOZE_MINUTES,
+                            challenge = call.argument<Boolean>("challenge") ?: false,
                         ),
                     )
                     result.success(null)
@@ -130,14 +134,14 @@ class AlarmChannel(
                     result.success(null)
                 }
                 "getRinging" -> result.success(
-                    AlarmRingingService.current?.let { mapOf("id" to it.first, "title" to it.second) },
+                    AlarmRingingService.current?.let { mapOf("id" to it.id, "title" to it.title) },
                 )
                 "dismiss" -> {
                     AlarmRingingService.dismiss(activity)
                     result.success(null)
                 }
                 "snooze" -> {
-                    AlarmRingingService.snooze(activity, call.argument<Int>("minutes") ?: 10)
+                    AlarmRingingService.snooze(activity)
                     result.success(null)
                 }
                 else -> result.notImplemented()

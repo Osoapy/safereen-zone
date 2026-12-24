@@ -26,7 +26,9 @@ class KeyboardChannel(
                 KeyboardPrefs.all(activity) + ("gifsReady" to Giphy.key(activity).isNotEmpty()),
             )
             "setPrefs" -> {
-                KeyboardPrefs.save(activity, call.arguments as? Map<*, *> ?: emptyMap<String, Any>())
+                val values = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
+                KeyboardPrefs.save(activity, values)
+                if (values[KeyboardPrefs.CLIPBOARD] == false) ClipHistory.clear(activity)
                 result.success(
                     KeyboardPrefs.all(activity) + ("gifsReady" to Giphy.key(activity).isNotEmpty()),
                 )
@@ -45,6 +47,10 @@ class KeyboardChannel(
                 result.success(true)
             }
             "useSpellChecker" -> result.success(SafereenSpellChecker.select(activity))
+            "clearClipboard" -> {
+                ClipHistory.clear(activity)
+                result.success(true)
+            }
             "forgetWords" -> {
                 PersonalWords.clear(activity)
                 result.success(true)

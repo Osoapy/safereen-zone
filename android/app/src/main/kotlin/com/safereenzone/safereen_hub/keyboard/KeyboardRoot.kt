@@ -60,10 +60,12 @@ class KeyboardRoot(
         fun onGifPicked(gif: Gif)
         fun onPanelDelete()
         fun onGifKeyMissing()
+        fun onClipPicked(text: String)
+        fun onStopDictation()
         fun onKeyFeedback(kind: KeyFeedback)
     }
 
-    enum class Mode { KEYS, EMOJI, GIF, GIF_SEARCH }
+    enum class Mode { KEYS, EMOJI, GIF, GIF_SEARCH, CLIPBOARD, VOICE }
 
     var mode = Mode.KEYS
         private set
@@ -95,6 +97,7 @@ class KeyboardRoot(
     private var message: TextView? = null
     private var queryText: TextView? = null
     private var request = 0
+    private var micButton: View? = null
     private val adapter = GifAdapter()
 
     init {
@@ -142,6 +145,7 @@ class KeyboardRoot(
         gifs = null
         message = null
         queryText = null
+        micButton = null
     }
 
     /** Painéis ocupam a mesma altura das teclas, para nada pular. */
@@ -175,6 +179,131 @@ class KeyboardRoot(
         panel = box
         addView(box, 0, LayoutParams(LayoutParams.MATCH_PARENT, height))
         load()
+    }
+
+    // Área de transferência
+
+    fun showClipboard() {
+        val height = panelHeight()
+        clearPanel()
+        mode = Mode.CLIPBOARD
+        keys.visibility = GONE
+        val box = LinearLayout(context).apply { orientation = VERTICAL }
+        box.addView(
+            TextView(context).apply {
+                text = "Copiados (some em 1 dia, menos os fixados)"
+                textSize = 13f
+                setTextColor(keys.hintColor)
+                setPadding(dp(14f), dp(10f), dp(14f), dp(6f))
+            },
+        )
+        val clips = ClipHistory.all(context).sortedByDescending { it.pinned }
+        val list = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(8f), 0, dp(8f), dp(8f))
+        }
+        for (clip in clips) list.addView(clipCard(clip), cardParams())
+        if (clips.isEmpty()) {
+            list.addView(
+                TextView(context).apply {
+                    text = "Nada copiado ainda."
+                    gravity = Gravity.CENTER
+                    setTextColor(keys.textColor)
+                    setPadding(0, dp(48f), 0, 0)
+                },
+            )
+        }
+        box.addView(
+            android.widget.ScrollView(context).apply { addView(list) },
+            LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f),
+        )
+        box.addView(bottomBar(), LayoutParams(LayoutParams.MATCH_PARENT, dp(46f)))
+        panel = box
+        addView(box, 0, LayoutParams(LayoutParams.MATCH_PARENT, height))
+    }
+
+    private fun cardParams() = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+        setMargins(0, dp(3f), 0, dp(3f))
+    }
+
+    private fun clipCard(clip: Clip): View {
+        val card = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10f).toFloat()
+                setColor(keys.keyColor)
+            }
+        }
+        card.addView(
+            TextView(context).apply {
+                text = clip.text
+                textSize = 15f
+                maxLines = 3
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(keys.textColor)
+                setPadding(dp(12f), dp(10f), dp(4f), dp(10f))
+                setOnClickListener {
+                    listener.onKeyFeedback(KeyFeedback.KEY)
+                    listener.onClipPicked(clip.text)
+                }
+            },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f),
+        )
+        val pin = iconButton(KeyIcon.PIN, if (clip.pinned) "Desafixar" else "Fixar", 19f) {
+            ClipHistory.togglePin(context, clip)
+            showClipboard()
+        }
+        pin.alpha = if (clip.pinned) 1f else .4f
+        card.addView(pin, LayoutParams(dp(40f), dp(40f)))
+        card.addView(
+            iconButton(KeyIcon.CLOSE, "Apagar do histórico", 19f) {
+                ClipHistory.remove(context, clip)
+                showClipboard()
+            },
+            LayoutParams(dp(40f), dp(40f)),
+        )
+        return card
+    }
+
+    // Ditado
+
+    fun showVoice() {
+        val height = panelHeight()
+        clearPanel()
+        mode = Mode.VOICE
+        keys.visibility = GONE
+        val box = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER
+        }
+        fun line(value: String, size: Float, color: Int) = TextView(context).apply {
+            text = value
+            textSize = size
+            gravity = Gravity.CENTER
+            setTextColor(color)
+            setPadding(dp(20f), dp(10f), dp(20f), dp(10f))
+        }
+        box.addView(line("Ouvindo…", 18f, keys.textColor))
+        val mic = iconButton(KeyIcon.MIC, "Parar o ditado", 34f) { listener.onStopDictation() }.apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(keys.pressedColor)
+            }
+        }
+        micButton = mic
+        box.addView(mic, LayoutParams(dp(76f), dp(76f)))
+        val hint = when (language) {
+            "en" -> "Say “comma”, “period”, “question mark” or “new line”"
+            "es" -> "Di “coma”, “punto final”, “signo de interrogación” o “nueva línea”"
+            else -> "Diga “vírgula”, “ponto final”, “interrogação” ou “nova linha”"
+        }
+        box.addView(line("$hint\nToque no microfone para parar", 13f, keys.hintColor))
+        panel = box
+        addView(box, 0, LayoutParams(LayoutParams.MATCH_PARENT, height))
+    }
+
+    fun voiceLevel(level: Float) {
+        micButton?.animate()?.scaleX(1f + level * .3f)?.scaleY(1f + level * .3f)?.setDuration(90)?.start()
     }
 
     private fun showGifSearch() {
@@ -350,7 +479,7 @@ class KeyboardRoot(
         for ((target, icon, label) in listOf(
             Triple(Mode.EMOJI, KeyIcon.EMOJI, "Emojis"),
             Triple(Mode.GIF, KeyIcon.GIF, "GIFs"),
-        )) {
+        ) + if (mode == Mode.CLIPBOARD) listOf(Triple(Mode.CLIPBOARD, KeyIcon.PASTE, "Copiados")) else emptyList(        )) {
             val button = iconButton(icon, label, if (icon == KeyIcon.GIF) 34f else 24f) {
                 if (mode != target) if (target == Mode.EMOJI) showEmoji() else showGif()
             }

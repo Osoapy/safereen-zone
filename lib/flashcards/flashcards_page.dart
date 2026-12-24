@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../services/user_preferences.dart';
@@ -7,7 +10,10 @@ import 'flashcard_repository.dart';
 import 'presets.dart';
 import 'srs.dart';
 import 'study_page.dart';
+import '../widgets/motion.dart';
 import '../widgets/notice.dart';
+import '../widgets/undo.dart';
+import 'card_import.dart';
 import '../services/list_order.dart';
 
 /// Lista de decks com quantas cartas faltam hoje.
@@ -71,8 +77,9 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
         title: Text('Excluir "${deck.name}"?'),
         content: Text(
           deck.presetKey == null
-              ? 'As cartas e o progresso serão perdidos. Não dá para desfazer.'
-              : 'O progresso será perdido. Para ter o deck de volta, use '
+              ? 'As cartas e o progresso serão apagados. Dá para desfazer logo '
+                    'em seguida.'
+              : 'O progresso será apagado. Para ter o deck de volta, use '
                     '"Adicionar deck pronto".',
         ),
         actions: [
@@ -88,9 +95,15 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true || !mounted) return;
     try {
-      await _repo.deleteDeck(deck.id);
+      final messenger = ScaffoldMessenger.of(context);
+      final tree = await _repo.captureDeck(deck.id);
+      await tree.delete();
+      showUndo(messenger, 'Deck excluído', () async {
+        await tree.restore();
+        await _refresh();
+      });
       await _refresh();
     } catch (error) {
       _message('Não foi possível excluir: $error');
@@ -128,10 +141,7 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
             ),
             for (final preset in presetDecks)
               ListTile(
-                leading: const Icon(
-                  Icons.style_rounded,
-                  color: AppColors.purple,
-                ),
+                leading: Icon(Icons.style_rounded, color: AppColors.purple),
                 title: Text(preset.name),
                 subtitle: Text(
                   '${preset.cards.length} cartas · ${preset.description}',
@@ -173,8 +183,8 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
               ),
             ),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(22, 0, 22, 8),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 0, 22, 8),
               child: Text(
                 'Só avisa quando há cartas pendentes. Quanto mais você ignora, '
                 'mais frequentes e chamativos ficam; no dia seguinte sobe um nível.',
@@ -231,12 +241,12 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
     ),
     floatingActionButton: FloatingActionButton.extended(
       onPressed: _newDeck,
-      backgroundColor: AppColors.purple,
+      backgroundColor: AppColors.violet,
       foregroundColor: Colors.white,
       icon: const Icon(Icons.add_rounded),
       label: const Text('Novo deck'),
     ),
-    body: StreamBuilder<List<Deck>>(
+    body: FadeStreamBuilder<List<Deck>>(
       stream: _decks,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
@@ -255,34 +265,46 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
         return Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
-            child: ReorderableListView.builder(
-              buildDefaultDragHandles: false,
-              padding: const EdgeInsets.fromLTRB(22, 8, 22, 110),
-              itemCount: decks.length,
-              onReorderItem: (from, to) => _reorder(decks, from, to),
-              proxyDecorator: (child, _, _) =>
-                  Material(type: MaterialType.transparency, child: child),
-              itemBuilder: (context, index) => Padding(
-                key: ValueKey(decks[index].id),
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _deckTile(decks[index], index),
-              ),
-              header: Padding(
-                padding: const EdgeInsets.only(bottom: 14),
-                child: Text(
-                  totalToday == 0
-                      ? 'Nada para revisar hoje. 🎉'
-                      : '$totalToday ${totalToday == 1 ? 'carta' : 'cartas'} para hoje',
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
+            child: Presence<Deck>(
+              items: decks,
+              id: (deck) => deck.id,
+              builder: (context, items) => ReorderableListView.builder(
+                buildDefaultDragHandles: false,
+                padding: const EdgeInsets.fromLTRB(22, 8, 22, 110),
+                itemCount: items.length,
+                onReorderItem: (from, to) {
+                  if (items[from].leaving) return;
+                  final move = presentMove(items, from, to);
+                  _reorder(decks, move.from, move.to);
+                },
+                proxyDecorator: (child, _, _) =>
+                    Material(type: MaterialType.transparency, child: child),
+                itemBuilder: (context, index) => KeyedSubtree(
+                  key: ValueKey(items[index].id),
+                  child: items[index].wrap(
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _deckTile(items[index].item, index),
+                    ),
                   ),
                 ),
-              ),
-              footer: OutlinedButton.icon(
-                onPressed: () => _addPreset(decks),
-                icon: const Icon(Icons.library_add_rounded),
-                label: const Text('Adicionar deck pronto'),
+                header: Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Text(
+                    totalToday == 0
+                        ? 'Nada para revisar hoje. 🎉'
+                        : '$totalToday ${totalToday == 1 ? 'carta' : 'cartas'} para hoje',
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                footer: OutlinedButton.icon(
+                  onPressed: () => _addPreset(decks),
+                  icon: const Icon(Icons.library_add_rounded),
+                  label: const Text('Adicionar deck pronto'),
+                ),
               ),
             ),
           ),
@@ -301,7 +323,7 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
       child: ListTile(
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(22),
-          side: const BorderSide(color: AppColors.sand),
+          side: BorderSide(color: AppColors.sand),
         ),
         contentPadding: const EdgeInsets.fromLTRB(16, 6, 4, 6),
         onTap: () => _openDeck(deck),
@@ -340,10 +362,10 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
                   ),
             ReorderableDragStartListener(
               index: index,
-              child: const Tooltip(
+              child: Tooltip(
                 message: 'Arraste para mudar a ordem',
                 child: Padding(
-                  padding: EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(12),
                   child: Icon(
                     Icons.drag_indicator_rounded,
                     color: AppColors.muted,
@@ -372,6 +394,8 @@ class _DeckPageState extends State<DeckPage> {
   late final _cards = _repo.watchCards(widget.deck.id);
   late String _name = widget.deck.name;
   bool _loading = false;
+  late int _limit = widget.deck.dailyLimit;
+  late bool _reversed = widget.deck.reversed;
 
   void _message(String text) {
     if (mounted) showNotice(context, text);
@@ -388,9 +412,9 @@ class _DeckPageState extends State<DeckPage> {
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('Nada para hoje neste deck'),
-            content: const Text(
+            content: Text(
               'As próximas cartas ficam para outro dia. Quer treinar até '
-              '${FlashcardRepository.dailyLimit} mesmo assim? (Conta como '
+              '$_limit mesmo assim? (Conta como '
               'revisão e reagenda as cartas.)',
             ),
             actions: [
@@ -406,7 +430,7 @@ class _DeckPageState extends State<DeckPage> {
           ),
         );
         if (extra != true) return;
-        cards = await _repo.extraPractice(widget.deck.id);
+        cards = await _repo.extraPractice(widget.deck.id, _limit);
       }
       cards.shuffle();
       if (!mounted || cards.isEmpty) return;
@@ -418,6 +442,7 @@ class _DeckPageState extends State<DeckPage> {
               id: widget.deck.id,
               name: _name,
               cardCount: widget.deck.cardCount,
+              reversed: _reversed,
             ),
             cards: cards,
           ),
@@ -496,7 +521,10 @@ class _DeckPageState extends State<DeckPage> {
   Future<void> _deleteCard(Flashcard card) async {
     try {
       if (!await UserPreferences.confirmDelete(context, 'carta')) return;
-      await _repo.deleteCard(widget.deck.id, card.id);
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      final restore = await _repo.removeCard(widget.deck.id, card.id);
+      showUndo(messenger, 'Carta excluída', restore);
     } catch (error) {
       _message('Não foi possível excluir: $error');
     }
@@ -538,8 +566,93 @@ class _DeckPageState extends State<DeckPage> {
       case 'delete':
         if (!await UserPreferences.confirmDelete(context, 'deck')) return;
         if (!mounted) return;
+        final messenger = ScaffoldMessenger.of(context);
+        final tree = await _repo.captureDeck(widget.deck.id);
+        if (!mounted) return;
         Navigator.pop(context);
-        await _repo.deleteDeck(widget.deck.id);
+        await tree.delete();
+        showUndo(messenger, 'Deck excluído', tree.restore);
+      case 'options':
+        await _editOptions();
+      case 'import':
+        await _import();
+    }
+  }
+
+  Future<void> _editOptions() async {
+    var limit = _limit;
+    var reversed = _reversed;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Opções de estudo'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Até $limit cartas por dia'),
+              Slider(
+                value: limit.toDouble(),
+                min: 5,
+                max: 200,
+                divisions: 39,
+                label: '$limit',
+                onChanged: (value) =>
+                    setDialogState(() => limit = value.round()),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Estudo invertido'),
+                subtitle: const Text(
+                  'Mostra o verso e você responde a frente.',
+                ),
+                value: reversed,
+                onChanged: (value) => setDialogState(() => reversed = value),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Salvar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _repo.setDeckOptions(
+        widget.deck.id,
+        dailyLimit: limit,
+        reversed: reversed,
+      );
+      if (mounted) {
+        setState(() {
+          _limit = limit;
+          _reversed = reversed;
+        });
+      }
+    } catch (error) {
+      _message('Não foi possível salvar: $error');
+    }
+  }
+
+  Future<void> _import() async {
+    final cards = await showDialog<List<({String front, String back})>>(
+      context: context,
+      builder: (_) => const _ImportDialog(),
+    );
+    if (cards == null || cards.isEmpty) return;
+    try {
+      await _repo.importCards(widget.deck.id, cards);
+    } catch (error) {
+      _message('Não foi possível importar: $error');
     }
   }
 
@@ -561,11 +674,13 @@ class _DeckPageState extends State<DeckPage> {
           color: AppColors.softCream,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
-            side: const BorderSide(color: AppColors.sand),
+            side: BorderSide(color: AppColors.sand),
           ),
           onSelected: _menu,
           itemBuilder: (_) => const [
             PopupMenuItem(value: 'rename', child: Text('Renomear')),
+            PopupMenuItem(value: 'options', child: Text('Opções de estudo')),
+            PopupMenuItem(value: 'import', child: Text('Importar cartas')),
             PopupMenuItem(value: 'reset', child: Text('Recomeçar progresso')),
             PopupMenuItem(
               value: 'delete',
@@ -585,7 +700,7 @@ class _DeckPageState extends State<DeckPage> {
       icon: const Icon(Icons.add_rounded),
       label: const Text('Nova carta'),
     ),
-    body: StreamBuilder<List<Flashcard>>(
+    body: FadeStreamBuilder<List<Flashcard>>(
       stream: _cards,
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
@@ -603,7 +718,7 @@ class _DeckPageState extends State<DeckPage> {
               children: [
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.purple,
+                    backgroundColor: AppColors.violet,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 16),
                   ),
@@ -619,14 +734,14 @@ class _DeckPageState extends State<DeckPage> {
                 const SizedBox(height: 4),
                 Text(
                   '$due para revisar, $fresh novas · até '
-                  '${FlashcardRepository.dailyLimit} cartas por dia',
+                  '$_limit cartas por dia${_reversed ? ' · verso → frente' : ''}',
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                  style: TextStyle(color: AppColors.muted, fontSize: 12),
                 ),
                 const SizedBox(height: 14),
                 if (cards.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(24),
+                  Padding(
+                    padding: const EdgeInsets.all(24),
                     child: Text(
                       'Deck vazio. Crie a primeira carta!',
                       textAlign: TextAlign.center,
@@ -643,7 +758,7 @@ class _DeckPageState extends State<DeckPage> {
                       child: ListTile(
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(20),
-                          side: const BorderSide(color: AppColors.sand),
+                          side: BorderSide(color: AppColors.sand),
                         ),
                         onTap: () => _editCard(card),
                         title: Text(
@@ -668,6 +783,97 @@ class _DeckPageState extends State<DeckPage> {
         );
       },
     ),
+  );
+}
+
+/// Cola uma lista ou abre um CSV, com a contagem do que será criado.
+class _ImportDialog extends StatefulWidget {
+  const _ImportDialog();
+
+  @override
+  State<_ImportDialog> createState() => _ImportDialogState();
+}
+
+class _ImportDialogState extends State<_ImportDialog> {
+  final _text = TextEditingController();
+  List<({String front, String back})> _cards = const [];
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open() async {
+    try {
+      final file = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: const ['csv', 'tsv', 'txt'],
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      String text;
+      try {
+        text = utf8.decode(bytes);
+      } on FormatException {
+        text = latin1.decode(bytes); // CSV salvo pelo Excel
+      }
+      if (!mounted) return;
+      _text.text = text;
+      setState(() => _cards = parseCards(text));
+    } catch (error) {
+      if (mounted) showNotice(context, 'Não foi possível abrir: $error');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Importar cartas'),
+    content: SizedBox(
+      width: 420,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Uma carta por linha, com frente e verso separados.'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _text,
+              minLines: 5,
+              maxLines: 9,
+              onChanged: (value) => setState(() => _cards = parseCards(value)),
+              decoration: const InputDecoration(
+                hintText: 'casa ; house\ncachorro ; dog',
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: _open,
+              icon: const Icon(Icons.upload_file_rounded),
+              label: const Text('Abrir arquivo CSV'),
+            ),
+            if (_cards.isNotEmpty)
+              Text(
+                'Primeira: ${_cards.first.front} → ${_cards.first.back}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: AppColors.muted),
+              ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancelar'),
+      ),
+      FilledButton(
+        onPressed: _cards.isEmpty ? null : () => Navigator.pop(context, _cards),
+        child: Text('Importar ${_cards.isEmpty ? '' : _cards.length}'.trim()),
+      ),
+    ],
   );
 }
 
@@ -759,7 +965,7 @@ void showHowItWorks(BuildContext context) => showModalBottomSheet<void>(
         Text('Todo dia', style: TextStyle(fontWeight: FontWeight.w700)),
         SizedBox(height: 6),
         Text(
-          'Cada deck mostra no máximo 20 cartas: primeiro as vencidas, depois '
+          'Cada deck mostra no máximo 20 cartas (mude em Opções de estudo, no menu do deck): primeiro as vencidas, depois '
           'as novas. O que não couber fica para amanhã. Se sobrar carta '
           'do dia, o app avisa — cada vez mais insistente se você ignorar. '
           'A intensidade fica no sino.',

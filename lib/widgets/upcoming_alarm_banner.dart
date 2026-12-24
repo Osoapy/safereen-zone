@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../services/alarm_upcoming.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_motion.dart';
 import 'notice.dart';
 
 /// Faixa "Alarme em 23 min" com o botão Desativar. Só aparece nas 2 horas
@@ -27,16 +28,30 @@ class _UpcomingAlarmBannerState extends State<UpcomingAlarmBanner>
   late final AnimationController _pulse = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 900),
-  )..repeat(reverse: true);
+  );
+
+  /// O pulso não para sozinho com as animações desligadas.
+  void _updatePulse() {
+    if (AppMotion.off) {
+      _pulse.value = .5;
+    } else if (!_pulse.isAnimating) {
+      _pulse.repeat(reverse: true);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    AppMotion.enabled.addListener(_updatePulse);
+    _updatePulse();
     _changes = AlarmUpcoming.changes.listen((_) => _refresh());
     _timer = Timer.periodic(const Duration(seconds: 20), (_) => _refresh());
     AlarmUpcoming.reconcile().catchError((_) {}).whenComplete(_refresh);
   }
+
+  @override
+  void didChangeAccessibilityFeatures() => _updatePulse();
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -65,6 +80,7 @@ class _UpcomingAlarmBannerState extends State<UpcomingAlarmBanner>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    AppMotion.enabled.removeListener(_updatePulse);
     _timer?.cancel();
     _changes?.cancel();
     _pulse.dispose();
@@ -118,7 +134,7 @@ class _UpcomingAlarmBannerState extends State<UpcomingAlarmBanner>
                             children: [
                               Text(
                                 'Alarme em ${AlarmUpcoming.formatRemaining(alarm.remaining)}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontWeight: FontWeight.w700,
                                   fontSize: 16,
                                   color: AppColors.ink,
@@ -128,7 +144,7 @@ class _UpcomingAlarmBannerState extends State<UpcomingAlarmBanner>
                                 '${alarm.title} · ${TimeOfDay.fromDateTime(alarm.at).format(context)}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(color: AppColors.muted),
+                                style: TextStyle(color: AppColors.muted),
                               ),
                             ],
                           ),

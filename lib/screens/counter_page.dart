@@ -3,12 +3,38 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../theme/app_colors.dart';
 import '../services/user_preferences.dart';
 import '../services/offline_write.dart';
 import '../widgets/dispose_after_close.dart';
+import '../services/day_key.dart';
+import '../widgets/motion.dart';
 import '../widgets/notice.dart';
+import '../widgets/undo.dart';
+import 'counter_details.dart';
+
+/// Muda o valor e soma no histórico do dia.
+///
+/// `increment` em vez de transação: transações falham sem internet.
+Future<void> changeCounter(
+  DocumentReference<Map<String, dynamic>> counter,
+  int amount, [
+  DateTime? when,
+]) {
+  final day = dayKey(when ?? DateTime.now());
+  final batch = counter.firestore.batch()
+    ..update(counter, {
+      'value': FieldValue.increment(amount),
+      'updatedAt': FieldValue.serverTimestamp(),
+    })
+    ..set(counter.collection('days').doc(day), {
+      'day': day,
+      'change': FieldValue.increment(amount),
+    }, SetOptions(merge: true));
+  return batch.commit().orQueued();
+}
 
 class CounterPage extends StatefulWidget {
   const CounterPage({super.key, this.account});
@@ -22,6 +48,7 @@ class CounterPage extends StatefulWidget {
 
 class _CounterPageState extends State<CounterPage> {
   late final CollectionReference<Map<String, dynamic>> _counters;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _stream;
   int _quickValue = 0;
   bool _showQuick = true;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
@@ -36,6 +63,7 @@ class _CounterPageState extends State<CounterPage> {
             .collection('users')
             .doc(FirebaseAuth.instance.currentUser!.uid);
     _counters = account.collection('counters');
+    _stream = _counters.orderBy('createdAt', descending: true).snapshots();
     final settings = account.collection('settings').doc('preferences');
     _settingsSubscription = settings.snapshots().listen((snapshot) {
       final visible = UserPreferences.value(
@@ -96,16 +124,12 @@ class _CounterPageState extends State<CounterPage> {
     if (resetQuick && mounted) setState(() => _quickValue = 0);
   }
 
-  /// `increment` em vez de transação: transações falham sem internet.
   Future<void> _change(
     DocumentReference<Map<String, dynamic>> ref,
     int amount,
   ) async {
     try {
-      await ref.update({
-        'value': FieldValue.increment(amount),
-        'updatedAt': FieldValue.serverTimestamp(),
-      }).orQueued();
+      await changeCounter(ref, amount);
     } catch (error) {
       if (mounted) showNotice(context, 'Não foi possível atualizar: $error');
     }
@@ -136,8 +160,8 @@ class _CounterPageState extends State<CounterPage> {
       icon: const Icon(Icons.add_rounded),
       label: const Text('Novo contador'),
     ),
-    body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _counters.orderBy('createdAt', descending: true).snapshots(),
+    body: FadeStreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _stream,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return const Center(
@@ -158,9 +182,15 @@ class _CounterPageState extends State<CounterPage> {
                   _QuickCounter(
                     value: _quickValue,
                     onMinus: _quickValue > 0
-                        ? () => setState(() => _quickValue--)
+                        ? () {
+                            HapticFeedback.selectionClick();
+                            setState(() => _quickValue--);
+                          }
                         : null,
-                    onPlus: () => setState(() => _quickValue++),
+                    onPlus: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _quickValue++);
+                    },
                     onReset: _quickValue > 0
                         ? () => setState(() => _quickValue = 0)
                         : null,
@@ -182,27 +212,39 @@ class _CounterPageState extends State<CounterPage> {
                     ),
                     Text(
                       '${docs.length}',
-                      style: const TextStyle(color: AppColors.muted),
+                      style: TextStyle(color: AppColors.muted),
                     ),
                   ],
                 ),
                 const SizedBox(height: 14),
                 if (docs.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 30),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 30),
                     child: Text(
                       'Você ainda não salvou nenhum contador.',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: AppColors.muted),
                     ),
-                  )
-                else
-                  ...docs.map(
-                    (doc) => Padding(
-                      padding: const EdgeInsets.only(bottom: 14),
-                      child: _savedCounter(doc),
-                    ),
                   ),
+                Presence<QueryDocumentSnapshot<Map<String, dynamic>>>(
+                  items: docs,
+                  id: (doc) => doc.id,
+                  builder: (context, items) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final entry in items)
+                        KeyedSubtree(
+                          key: ValueKey(entry.id),
+                          child: entry.wrap(
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 14),
+                              child: _savedCounter(entry.item),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -215,9 +257,10 @@ class _CounterPageState extends State<CounterPage> {
     final data = doc.data();
     final value = (data['value'] as num?)?.toInt() ?? 0;
     final locked = data['locked'] == true;
-    final number = Text(
-      '$value',
-      textAlign: TextAlign.center,
+    final step = (data['step'] as num?)?.toInt() ?? 1;
+    final goal = (data['goal'] as num?)?.toInt();
+    final number = RollingNumber(
+      value,
       style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
     );
     return Container(
@@ -232,11 +275,18 @@ class _CounterPageState extends State<CounterPage> {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  data['name'] as String? ?? 'Sem nome',
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => showCounterDetails(context, doc),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      data['name'] as String? ?? 'Sem nome',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -258,7 +308,8 @@ class _CounterPageState extends State<CounterPage> {
                       context,
                       'contador',
                     )) {
-                      await doc.reference.delete().orQueued();
+                      if (!mounted) return;
+                      await deleteWithUndo(context, [doc], 'Contador excluído');
                     }
                   },
                   icon: const Icon(Icons.delete_outline_rounded),
@@ -270,9 +321,15 @@ class _CounterPageState extends State<CounterPage> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 IconButton.filledTonal(
-                  tooltip: 'Diminuir',
+                  tooltip: step == 1 ? 'Diminuir' : 'Diminuir $step',
                   onPressed: value > 0
-                      ? () => _change(doc.reference, -1)
+                      ? () {
+                          HapticFeedback.selectionClick();
+                          _change(
+                            doc.reference,
+                            -(step < value ? step : value),
+                          );
+                        }
                       : null,
                   icon: const Icon(Icons.remove_rounded),
                 ),
@@ -281,8 +338,14 @@ class _CounterPageState extends State<CounterPage> {
                   child: number,
                 ),
                 IconButton.filled(
-                  tooltip: 'Aumentar',
-                  onPressed: () => _change(doc.reference, 1),
+                  tooltip: step == 1 ? 'Aumentar' : 'Aumentar $step',
+                  onPressed: () {
+                    // Bateu a meta: vibra mais forte.
+                    goal != null && value < goal && value + step >= goal
+                        ? HapticFeedback.mediumImpact()
+                        : HapticFeedback.selectionClick();
+                    _change(doc.reference, step);
+                  },
                   style: IconButton.styleFrom(
                     backgroundColor: AppColors.orange,
                     foregroundColor: Colors.white,
@@ -291,6 +354,32 @@ class _CounterPageState extends State<CounterPage> {
                 ),
               ],
             ),
+          if (goal != null && goal > 0) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: SmoothProgress(
+                    value: value / goal,
+                    color: value >= goal ? AppColors.green : AppColors.orange,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                if (value >= goal)
+                  const Appear(
+                    child: Icon(
+                      Icons.check_circle_rounded,
+                      color: AppColors.green,
+                      size: 18,
+                    ),
+                  ),
+                Text(
+                  ' $value de $goal',
+                  style: TextStyle(color: AppColors.muted, fontSize: 13),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -338,17 +427,13 @@ class _QuickCounter extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 22),
-        AnimatedSwitcher(
-          duration: const Duration(milliseconds: 180),
-          child: Text(
-            '$value',
-            key: ValueKey(value),
-            style: const TextStyle(
-              fontSize: 82,
-              height: 1,
-              fontWeight: FontWeight.w700,
-              color: AppColors.ink,
-            ),
+        RollingNumber(
+          value,
+          style: TextStyle(
+            fontSize: 82,
+            height: 1,
+            fontWeight: FontWeight.w700,
+            color: AppColors.ink,
           ),
         ),
         const SizedBox(height: 30),

@@ -9,10 +9,12 @@ import 'package:flutter/material.dart';
 import '../services/alarm_service.dart';
 import '../services/user_preferences.dart';
 import '../theme/app_colors.dart';
+import '../widgets/motion.dart';
 import '../widgets/upcoming_alarm_banner.dart';
 import '../services/offline_write.dart';
 import '../widgets/dispose_after_close.dart';
 import '../widgets/notice.dart';
+import '../widgets/undo.dart';
 
 class AlarmsPage extends StatefulWidget {
   const AlarmsPage({super.key});
@@ -194,6 +196,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
         ? _nextAt(oldTime)
         : oldTime;
     var repeatDays = oldDays.toSet();
+    var options = AlarmOptions.fromData(data);
     var saving = false;
     await showModalBottomSheet<void>(
       context: context,
@@ -295,6 +298,51 @@ class _AlarmsPageState extends State<AlarmsPage> {
                       ? 'Todos os dias'
                       : 'Toda semana nos dias escolhidos',
                 ),
+                if (defaultTargetPlatform == TargetPlatform.android) ...[
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Volume gradual'),
+                    subtitle: const Text('Começa baixinho e sobe em 30 s.'),
+                    value: options.gradual,
+                    onChanged: (value) => setSheetState(
+                      () => options = options.copyWith(gradual: value),
+                    ),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Conta para desligar'),
+                    subtitle: const Text('Resolva 2 contas para parar o som.'),
+                    value: options.challenge,
+                    onChanged: (value) => setSheetState(
+                      () => options = options.copyWith(challenge: value),
+                    ),
+                  ),
+                  DropdownButtonFormField<int>(
+                    initialValue: options.snoozeMinutes,
+                    decoration: const InputDecoration(labelText: 'Soneca'),
+                    items: [
+                      for (final minutes in {
+                        0,
+                        5,
+                        10,
+                        15,
+                        20,
+                        30,
+                        options.snoozeMinutes,
+                      })
+                        DropdownMenuItem(
+                          value: minutes,
+                          child: Text(
+                            minutes == 0 ? 'Sem soneca' : '$minutes minutos',
+                          ),
+                        ),
+                    ],
+                    onChanged: (value) => setSheetState(
+                      () => options = options.copyWith(snoozeMinutes: value),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 18),
                 FilledButton.icon(
                   onPressed: saving
@@ -325,6 +373,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
                                   : title.text.trim(),
                               dateTime: scheduledAt,
                               repeatDays: days,
+                              options: options,
                             );
                             try {
                               await alarm.set({
@@ -334,6 +383,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
                                 'scheduledAt': Timestamp.fromDate(scheduledAt),
                                 'notificationId': notificationId,
                                 'repeatDays': days,
+                                ...options.toData(),
                                 'enabled': true,
                                 'skipUntil': FieldValue.delete(),
                                 'updatedAt': FieldValue.serverTimestamp(),
@@ -386,15 +436,16 @@ class _AlarmsPageState extends State<AlarmsPage> {
     List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
   ) {
     final now = DateTime.now();
-    Map<String, dynamic> plain(Map<String, dynamic> data) => {
-      ...data,
-      'scheduledAt': (data['scheduledAt'] as Timestamp?)?.toDate(),
-      'skipUntil': (data['skipUntil'] as Timestamp?)?.toDate(),
-    };
-    final entries = [for (final doc in docs) (doc, plain(doc.data()))]
+    final entries = [for (final doc in docs) (doc, _plain(doc.data()))]
       ..sort((a, b) => AlarmService.compareForList(a.$2, b.$2, now));
     return [for (final entry in entries) entry.$1];
   }
+
+  static Map<String, dynamic> _plain(Map<String, dynamic> data) => {
+    ...data,
+    'scheduledAt': (data['scheduledAt'] as Timestamp?)?.toDate(),
+    'skipUntil': (data['skipUntil'] as Timestamp?)?.toDate(),
+  };
 
   static DateTime? _skipUntil(Map<String, dynamic> data) {
     final value = (data['skipUntil'] as Timestamp?)?.toDate();
@@ -498,6 +549,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
             title: title,
             dateTime: scheduledAt,
             repeatDays: repeatDays,
+            options: AlarmOptions.fromData(data),
           );
           await alarm.reference.update({
             'enabled': true,
@@ -511,6 +563,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
             title: title,
             dateTime: scheduledAt,
             repeatDays: repeatDays,
+            options: AlarmOptions.fromData(data),
             skipUntil: next,
           );
           await alarm.reference.update({
@@ -543,7 +596,13 @@ class _AlarmsPageState extends State<AlarmsPage> {
                 .cast<int>();
         await AlarmService.cancel(notificationId, repeatDays: repeatDays);
       }
-      await alarm.reference.delete().orQueued();
+      if (!mounted) return;
+      await deleteWithUndo(
+        context,
+        [alarm],
+        'Alarme excluído',
+        onUndo: () => AlarmService.syncAll([_plain(alarm.data())]),
+      );
     } catch (error) {
       _showMessage('Não foi possível excluir o alarme: $error');
     }
@@ -574,7 +633,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
           padding: const EdgeInsets.fromLTRB(22, 8, 22, 12),
           child: Text(
             'Os alarmes tocam pelo volume de ALARME do Android: funcionam no modo silencioso e no Não Perturbe "somente alarmes".',
-            style: const TextStyle(color: AppColors.muted),
+            style: TextStyle(color: AppColors.muted),
             textAlign: TextAlign.center,
           ),
         ),
@@ -587,9 +646,9 @@ class _AlarmsPageState extends State<AlarmsPage> {
               child: ListTile(
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(20),
-                  side: const BorderSide(color: AppColors.sand),
+                  side: BorderSide(color: AppColors.sand),
                 ),
-                leading: const Icon(
+                leading: Icon(
                   Icons.music_note_rounded,
                   color: AppColors.purple,
                 ),
@@ -654,8 +713,9 @@ class _AlarmsPageState extends State<AlarmsPage> {
           ),
         const UpcomingAlarmBanner(padding: EdgeInsets.fromLTRB(22, 0, 22, 12)),
         Expanded(
-          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          child: FadeStreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: _stream,
+            stateOf: (data) => data.docs.isEmpty,
             builder: (context, snapshot) {
               if (snapshot.hasError) {
                 return Center(
@@ -673,7 +733,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
               }
               final alarms = _sorted(snapshot.data!.docs);
               if (alarms.isEmpty) {
-                return const Center(
+                return Center(
                   child: Text(
                     'Nenhum alarme agendado.',
                     style: TextStyle(color: AppColors.muted),
@@ -683,106 +743,127 @@ class _AlarmsPageState extends State<AlarmsPage> {
               return Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 720),
-                  child: ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(22, 8, 22, 110),
-                    itemCount: alarms.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 12),
-                    itemBuilder: (context, index) {
-                      final alarm = alarms[index];
-                      final data = alarm.data();
-                      final enabled = data['enabled'] as bool? ?? false;
-                      final scheduledAt = (data['scheduledAt'] as Timestamp?)
-                          ?.toDate();
-                      final repeatDays =
-                          (data['repeatDays'] as List<dynamic>? ?? const [])
-                              .cast<int>();
-                      final isPast =
-                          repeatDays.isEmpty &&
-                          scheduledAt != null &&
-                          !scheduledAt.isAfter(DateTime.now());
-                      final active = enabled && !isPast;
-                      final skipUntil = _skipUntil(data);
-                      return AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        decoration: BoxDecoration(
-                          color: active
-                              ? AppColors.softCream
-                              : const Color(0xFFE9E5DF),
-                          borderRadius: BorderRadius.circular(22),
-                          border: Border.all(
-                            color: active
-                                ? AppColors.sand
-                                : const Color(0xFFD6D1C9),
-                          ),
-                        ),
-                        child: Material(
-                          type: MaterialType.transparency,
-                          child: ListTile(
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(22),
-                            ),
-                            onTap: _saving ? null : () => _openEditor(alarm),
-                            leading: CircleAvatar(
-                              backgroundColor: active
-                                  ? AppColors.orange.withValues(alpha: .14)
-                                  : AppColors.muted.withValues(alpha: .14),
-                              foregroundColor: active
-                                  ? AppColors.orange
-                                  : AppColors.muted,
-                              child: Icon(
-                                active
-                                    ? Icons.alarm_rounded
-                                    : Icons.alarm_off_rounded,
-                              ),
-                            ),
-                            title: Text(
-                              data['title'] as String? ?? 'Alarme',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: active ? AppColors.ink : AppColors.muted,
-                              ),
-                            ),
-                            subtitle: Text(
-                              scheduledAt == null
-                                  ? 'Data indisponível'
-                                  : repeatDays.isEmpty
-                                  ? '${_formatDateTime(scheduledAt)}${isPast ? ' · já passou, toque para reutilizar' : ''}'
-                                  : '${_formatTime(scheduledAt)} · ${repeatDays.length == 7 ? 'Todos os dias' : repeatDays.map((day) => _weekdays[day - 1]).join(', ')}'
-                                        '${!enabled
-                                            ? ' · desligado'
-                                            : skipUntil != null
-                                            ? ' · pulando ${_weekdays[skipUntil.weekday - 1]} ${_formatDateTime(skipUntil)}'
-                                            : ''}',
-                            ),
-                            trailing: Wrap(
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Switch(
-                                  value: enabled && !isPast,
-                                  onChanged: _saving
-                                      ? null
-                                      : isPast
-                                      // Reativar um alarme que já passou =
-                                      // escolher um novo horário.
-                                      ? (_) => _openEditor(alarm)
-                                      : (value) => _setEnabled(alarm, value),
-                                ),
-                                IconButton(
-                                  tooltip: 'Excluir alarme',
-                                  onPressed: _saving
-                                      ? null
-                                      : () => _delete(alarm),
-                                  color: Colors.redAccent,
-                                  icon: const Icon(
-                                    Icons.delete_outline_rounded,
+                  child: Presence<QueryDocumentSnapshot<Map<String, dynamic>>>(
+                    items: alarms,
+                    id: (alarm) => alarm.id,
+                    builder: (context, items) => ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(22, 8, 22, 98),
+                      itemCount: items.length,
+                      itemBuilder: (context, index) {
+                        final alarm = items[index].item;
+                        final data = alarm.data();
+                        final enabled = data['enabled'] as bool? ?? false;
+                        final scheduledAt = (data['scheduledAt'] as Timestamp?)
+                            ?.toDate();
+                        final repeatDays =
+                            (data['repeatDays'] as List<dynamic>? ?? const [])
+                                .cast<int>();
+                        final isPast =
+                            repeatDays.isEmpty &&
+                            scheduledAt != null &&
+                            !scheduledAt.isAfter(DateTime.now());
+                        final active = enabled && !isPast;
+                        final skipUntil = _skipUntil(data);
+                        return KeyedSubtree(
+                          key: ValueKey(alarm.id),
+                          child: items[index].wrap(
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 200),
+                                decoration: BoxDecoration(
+                                  color: active
+                                      ? AppColors.softCream
+                                      : AppColors.disabled,
+                                  borderRadius: BorderRadius.circular(22),
+                                  border: Border.all(
+                                    color: active
+                                        ? AppColors.sand
+                                        : AppColors.disabledBorder,
                                   ),
                                 ),
-                              ],
+                                child: Material(
+                                  type: MaterialType.transparency,
+                                  child: ListTile(
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(22),
+                                    ),
+                                    onTap: _saving
+                                        ? null
+                                        : () => _openEditor(alarm),
+                                    leading: CircleAvatar(
+                                      backgroundColor: active
+                                          ? AppColors.orange.withValues(
+                                              alpha: .14,
+                                            )
+                                          : AppColors.muted.withValues(
+                                              alpha: .14,
+                                            ),
+                                      foregroundColor: active
+                                          ? AppColors.orange
+                                          : AppColors.muted,
+                                      child: Icon(
+                                        active
+                                            ? Icons.alarm_rounded
+                                            : Icons.alarm_off_rounded,
+                                      ),
+                                    ),
+                                    title: Text(
+                                      data['title'] as String? ?? 'Alarme',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        color: active
+                                            ? AppColors.ink
+                                            : AppColors.muted,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      scheduledAt == null
+                                          ? 'Data indisponível'
+                                          : repeatDays.isEmpty
+                                          ? '${_formatDateTime(scheduledAt)}${isPast ? ' · já passou, toque para reutilizar' : ''}'
+                                          : '${_formatTime(scheduledAt)} · ${repeatDays.length == 7 ? 'Todos os dias' : repeatDays.map((day) => _weekdays[day - 1]).join(', ')}'
+                                                '${!enabled
+                                                    ? ' · desligado'
+                                                    : skipUntil != null
+                                                    ? ' · pulando ${_weekdays[skipUntil.weekday - 1]} ${_formatDateTime(skipUntil)}'
+                                                    : ''}',
+                                    ),
+                                    trailing: Wrap(
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        Switch(
+                                          value: enabled && !isPast,
+                                          onChanged: _saving
+                                              ? null
+                                              : isPast
+                                              // Reativar um alarme que já passou =
+                                              // escolher um novo horário.
+                                              ? (_) => _openEditor(alarm)
+                                              : (value) =>
+                                                    _setEnabled(alarm, value),
+                                        ),
+                                        IconButton(
+                                          tooltip: 'Excluir alarme',
+                                          onPressed: _saving
+                                              ? null
+                                              : () => _delete(alarm),
+                                          color: Colors.redAccent,
+                                          icon: const Icon(
+                                            Icons.delete_outline_rounded,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
                 ),
               );

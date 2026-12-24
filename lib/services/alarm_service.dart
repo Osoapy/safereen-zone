@@ -8,6 +8,43 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
+/// Como um alarme toca (só no Android).
+class AlarmOptions {
+  const AlarmOptions({
+    this.gradual = false,
+    this.snoozeMinutes = 10,
+    this.challenge = false,
+  });
+
+  factory AlarmOptions.fromData(Map<String, dynamic>? data) => AlarmOptions(
+    gradual: data?['gradual'] == true,
+    snoozeMinutes: (data?['snoozeMinutes'] as num?)?.toInt() ?? 10,
+    challenge: data?['challenge'] == true,
+  );
+
+  /// O volume sobe aos poucos.
+  final bool gradual;
+
+  /// 0 = sem soneca.
+  final int snoozeMinutes;
+
+  /// Só desliga depois de resolver contas.
+  final bool challenge;
+
+  AlarmOptions copyWith({bool? gradual, int? snoozeMinutes, bool? challenge}) =>
+      AlarmOptions(
+        gradual: gradual ?? this.gradual,
+        snoozeMinutes: snoozeMinutes ?? this.snoozeMinutes,
+        challenge: challenge ?? this.challenge,
+      );
+
+  Map<String, dynamic> toData() => {
+    'gradual': gradual,
+    'snoozeMinutes': snoozeMinutes,
+    'challenge': challenge,
+  };
+}
+
 /// Alarmes locais.
 ///
 /// No Android o agendamento é nativo (canal `safereen/alarm`): usa
@@ -233,6 +270,7 @@ abstract final class AlarmService {
           dateTime: dateTime,
           repeatDays: repeatDays,
           skipUntil: data['skipUntil'] as DateTime?,
+          options: AlarmOptions.fromData(data),
         );
       } catch (_) {
         // Um alarme com dados inválidos não impede os outros.
@@ -246,6 +284,7 @@ abstract final class AlarmService {
     required DateTime dateTime,
     List<int> repeatDays = const [],
     DateTime? skipUntil,
+    AlarmOptions options = const AlarmOptions(),
   }) async {
     if (kIsWeb) {
       throw UnsupportedError('Alarmes locais não estão disponíveis na web.');
@@ -271,6 +310,7 @@ abstract final class AlarmService {
             title: title,
             dateTime: next,
             repeat: DateTimeComponents.dayOfWeekAndTime,
+            options: options,
           );
         }
       } catch (_) {
@@ -279,7 +319,12 @@ abstract final class AlarmService {
       }
       return;
     }
-    await _scheduleOne(id: id, title: title, dateTime: dateTime);
+    await _scheduleOne(
+      id: id,
+      title: title,
+      dateTime: dateTime,
+      options: options,
+    );
   }
 
   /// Quando o alarme toca de novo, ou null se está desligado ou já passou.
@@ -348,6 +393,7 @@ abstract final class AlarmService {
     required DateTime dateTime,
     DateTimeComponents? repeat,
     bool useCustomSound = true,
+    AlarmOptions options = const AlarmOptions(),
   }) async {
     if (_isAndroid) {
       await _native.invokeMethod('schedule', {
@@ -355,6 +401,7 @@ abstract final class AlarmService {
         'title': title,
         'triggerAt': dateTime.millisecondsSinceEpoch,
         'weekly': repeat != null,
+        ...options.toData(),
       });
       return;
     }
@@ -392,17 +439,17 @@ abstract final class AlarmService {
                   audioAttributesUsage: AudioAttributesUsage.alarm,
                   enableVibration: true,
                 ),
-          iOS: DarwinNotificationDetails(
+          iOS: const DarwinNotificationDetails(
             presentAlert: true,
             presentBadge: true,
             presentSound: true,
           ),
-          macOS: DarwinNotificationDetails(
+          macOS: const DarwinNotificationDetails(
             presentAlert: true,
             presentBadge: true,
             presentSound: true,
           ),
-          windows: WindowsNotificationDetails(),
+          windows: const WindowsNotificationDetails(),
         ),
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
         matchDateTimeComponents: repeat,

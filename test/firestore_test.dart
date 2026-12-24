@@ -2,14 +2,11 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:image/image.dart' as img;
 import 'package:safereen_zone/flashcards/flashcard_repository.dart';
-import 'package:safereen_zone/rpg/rpg_repository.dart';
 import 'package:safereen_zone/screens/journal_page.dart';
 import 'package:safereen_zone/screens/tasks_page.dart';
 import 'package:safereen_zone/services/account_data.dart';
 import 'package:safereen_zone/services/account_sync.dart';
-import 'package:safereen_zone/services/media_codec.dart';
 
 const _uid = 'eu';
 
@@ -106,61 +103,6 @@ void main() {
 
       final summary = await repo.summary(day);
       expect(summary.pending, {deck: 5});
-    });
-  });
-
-  group('RPG', () {
-    final photo = img.encodeJpg(img.Image(width: 640, height: 640));
-    final image = MediaCodec.encode(photo);
-
-    test('salvar separa a miniatura da imagem inteira', () async {
-      final repo = RpgRepository(db: db, uid: _uid);
-      final campaign = await repo.createCampaign('C', '');
-      Future<String> save(String? id, String? image) => repo.saveEntry(
-        campaign,
-        id: id,
-        name: 'Ana',
-        description: '',
-        age: '',
-        categoryId: null,
-        image: image,
-      );
-      final id = await save(null, image);
-      final entry = db.doc('rpg/$_uid/campaigns/$campaign/entries/$id');
-      expect((await entry.get()).data(), isNot(contains('image')));
-      expect((await repo.watchEntry(campaign, id).first)!.thumb, isNotNull);
-      expect(await repo.watchImage(campaign, id).first, photo);
-
-      await save(id, null); // editar só o texto mantém a imagem
-      expect(await repo.watchImage(campaign, id).first, photo);
-
-      await save(id, ''); // remover tira as duas
-      expect((await repo.watchEntry(campaign, id).first)!.thumb, isNull);
-      expect(await repo.watchImage(campaign, id).first, isNull);
-    });
-
-    test('fichas antigas são convertidas sem perder a imagem', () async {
-      final repo = RpgRepository(db: db, uid: _uid);
-      final campaign = await repo.createCampaign('C', '');
-      final entries = db.collection('rpg/$_uid/campaigns/$campaign/entries');
-      await entries.doc('velha').set({
-        'name': 'Bia',
-        'nameFolded': 'bia',
-        'image': image,
-      });
-      await entries.doc('sem').set({'name': 'Caio', 'nameFolded': 'caio'});
-      // Antes da conversão ela já aparece.
-      expect((await repo.watchEntry(campaign, 'velha').first)!.thumb, photo);
-
-      await repo.migrateImages(campaign);
-
-      final data = (await entries.doc('velha').get()).data()!;
-      expect(data, isNot(contains('image')));
-      expect(data['name'], 'Bia');
-      expect(data['thumb'], isNotEmpty);
-      expect(await repo.watchImage(campaign, 'velha').first, photo);
-      await repo.migrateImages(campaign); // de novo não muda nada
-      expect(await repo.watchImage(campaign, 'velha').first, photo);
     });
   });
 

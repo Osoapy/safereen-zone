@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../notes/note.dart';
 import 'alarm_service.dart';
 import 'task_reminders.dart';
 
@@ -50,7 +51,14 @@ class AccountSync {
         .collection('tasks')
         .where('reminderId', isNull: false)
         .get();
+    final notes = await _account
+        .collection('notes')
+        .where('reminderId', isNull: false)
+        .get();
     final data = [
+      for (final doc in notes.docs)
+        // Nota na lixeira não avisa.
+        if (doc.data()['trashedAt'] == null) Note.fromDoc(doc).reminderData,
       for (final doc in tasks.docs)
         {
           ...doc.data(),
@@ -59,7 +67,7 @@ class AccountSync {
     ];
     return (
       data: data,
-      expected: tasks.metadata.isFromCache
+      expected: tasks.metadata.isFromCache || notes.metadata.isFromCache
           ? null
           : {for (final task in data) ...TaskReminders.expectedIds(task)},
     );

@@ -6,6 +6,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../services/alarm_service.dart';
 import '../services/day_key.dart';
+import '../services/deleted_tree.dart';
 import '../services/user_preferences.dart';
 import 'presets.dart';
 import 'srs.dart';
@@ -19,6 +20,8 @@ class Deck {
     required this.cardCount,
     this.presetKey,
     this.position,
+    this.dailyLimit = FlashcardRepository.dailyLimit,
+    this.reversed = false,
   });
 
   factory Deck.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -29,6 +32,8 @@ class Deck {
       cardCount: (data['cardCount'] as num?)?.toInt() ?? 0,
       presetKey: data['presetKey'] as String?,
       position: data['position'] as num?,
+      dailyLimit: FlashcardRepository.limitOf(data),
+      reversed: data['reversed'] == true,
     );
   }
 
@@ -39,6 +44,12 @@ class Deck {
 
   /// Lugar escolhido na lista (null = ainda não foi arrastado).
   final num? position;
+
+  /// Cartas por dia, somando revisões e novas.
+  final int dailyLimit;
+
+  /// Estuda do verso para a frente.
+  final bool reversed;
 }
 
 class Flashcard {
@@ -84,8 +95,11 @@ class FlashcardRepository {
     : _db = db ?? FirebaseFirestore.instance,
       _uid = uid ?? FirebaseAuth.instance.currentUser!.uid;
 
-  /// Máximo de cartas por deck por dia, somando revisões e novas.
+  /// Cartas por dia de um deck que não escolheu outro limite.
   static const dailyLimit = 20;
+
+  static int limitOf(Map<String, dynamic>? deck) =>
+      (deck?['dailyLimit'] as num?)?.toInt() ?? dailyLimit;
 
   final String _uid;
   final FirebaseFirestore _db;
@@ -125,6 +139,43 @@ class FlashcardRepository {
 
   Future<void> renameDeck(String id, String name) =>
       _decks.doc(id).update({'name': name}).orQueued();
+
+  Future<void> setDeckOptions(
+    String id, {
+    required int dailyLimit,
+    required bool reversed,
+  }) => _decks.doc(id).update({
+    'dailyLimit': dailyLimit,
+    'reversed': reversed,
+  }).orQueued();
+
+  /// O deck com as cartas, para excluir e poder desfazer.
+  Future<DeletedTree> captureDeck(String id) async =>
+      DeletedTree.capture([await _decks.doc(id).get()]);
+
+  /// Acrescenta várias cartas no fim do deck.
+  Future<void> importCards(
+    String deckId,
+    List<({String front, String back})> cards,
+  ) async {
+    final first = DateTime.now().millisecondsSinceEpoch;
+    for (var start = 0; start < cards.length; start += 400) {
+      final part = cards.skip(start).take(400).toList();
+      final batch = _db.batch();
+      for (final (index, card) in part.indexed) {
+        batch.set(_cards(deckId).doc(), {
+          'front': card.front,
+          'back': card.back,
+          'order': first + start + index,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
+      batch.update(_decks.doc(deckId), {
+        'cardCount': FieldValue.increment(part.length),
+      });
+      await batch.commit().orQueued();
+    }
+  }
 
   Future<void> deleteDeck(String id) async {
     final cards = await _cards(id).get();
@@ -240,6 +291,19 @@ class FlashcardRepository {
     await batch.commit().orQueued();
   }
 
+  /// Apaga a carta e devolve como trazê-la de volta.
+  Future<Future<void> Function()> removeCard(String deckId, String id) async {
+    final data = (await _cards(deckId).doc(id).get()).data();
+    await deleteCard(deckId, id);
+    return () async {
+      if (data == null) return;
+      final batch = _db.batch()
+        ..set(_cards(deckId).doc(id), data)
+        ..update(_decks.doc(deckId), {'cardCount': FieldValue.increment(1)});
+      await batch.commit().orQueued();
+    };
+  }
+
   Future<void> deleteCard(String deckId, String id) async {
     final batch = _db.batch()
       ..delete(_cards(deckId).doc(id))
@@ -278,13 +342,14 @@ class FlashcardRepository {
 
   /// Quantas cartas ainda cabem hoje no limite do deck.
   static int _leftToday(Map<String, dynamic>? deck, DateTime today) {
-    if (deck?['studyDay'] != dayKey(today)) return dailyLimit;
+    final limit = limitOf(deck);
+    if (deck?['studyDay'] != dayKey(today)) return limit;
     final done = (deck?['studyCount'] as num?)?.toInt() ?? 0;
-    return done >= dailyLimit ? 0 : dailyLimit - done;
+    return done >= limit ? 0 : limit - done;
   }
 
   /// Cartas de hoje: as vencidas primeiro, depois as novas, até completar
-  /// [dailyLimit]. O que não couber fica para amanhã.
+  /// o limite do deck. O que não couber fica para amanhã.
   Future<List<Flashcard>> todayQueue(String deckId, DateTime today) async {
     final cards = await _allCards(deckId);
     final due = cards.where((c) => c.schedule.isDue(today)).toList()
@@ -294,10 +359,13 @@ class FlashcardRepository {
     return [...due, ...fresh].take(left).toList();
   }
 
-  /// Até [dailyLimit] cartas sorteadas do deck, para treinar além do dia.
-  Future<List<Flashcard>> extraPractice(String deckId) async {
+  /// Até [limit] cartas sorteadas do deck, para treinar além do dia.
+  Future<List<Flashcard>> extraPractice(
+    String deckId, [
+    int limit = dailyLimit,
+  ]) async {
     final cards = await _allCards(deckId);
-    return (cards..shuffle()).take(dailyLimit).toList();
+    return (cards..shuffle()).take(limit).toList();
   }
 
   /// [firstToday] só na primeira vez que a carta aparece na sessão: a que

@@ -1,8 +1,12 @@
 package com.safereenzone.safereen_hub.keyboard
 
+import android.Manifest
+import android.app.KeyguardManager
 import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
 import android.os.Handler
@@ -35,7 +39,8 @@ import java.util.concurrent.Executors
  * ":teclado", sem Flutter). Layout ABNT/QWERTY com acentos ao segurar,
  * shift e caps, símbolos, teclado numérico e cursor deslizando no espaço.
  */
-class SafereenKeyboard : InputMethodService(), KeyboardView.Listener, KeyboardRoot.Listener {
+class SafereenKeyboard : InputMethodService(), KeyboardView.Listener, KeyboardRoot.Listener,
+    Dictation.Listener {
     private var view: KeyboardView? = null
     private var root: KeyboardRoot? = null
     private var shift = Shift.OFF
@@ -52,6 +57,10 @@ class SafereenKeyboard : InputMethodService(), KeyboardView.Listener, KeyboardRo
     // Corretor
     private var autoCorrectPref = true
     private var suggestionsPref = true
+    private var clipboardPref = true
+    private var autoPunctuationPref = true
+    private var passwordField = false
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { captureClip() }
     private var fieldSuggests = false
     private var fieldCorrects = false
     private var fieldLearns = false
@@ -81,6 +90,8 @@ class SafereenKeyboard : InputMethodService(), KeyboardView.Listener, KeyboardRo
 
     override fun onCreate() {
         super.onCreate()
+        clipboardPref = KeyboardPrefs.all(this)[KeyboardPrefs.CLIPBOARD] as Boolean
+        getSystemService(ClipboardManager::class.java)?.addPrimaryClipChangedListener(clipListener)
         // Deixa os três idiomas ativos, para o corretor e o seletor do sistema.
         runCatching {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -100,6 +111,8 @@ class SafereenKeyboard : InputMethodService(), KeyboardView.Listener, KeyboardRo
         doubleSpace = all[KeyboardPrefs.DOUBLE_SPACE] as Boolean
         autoCorrectPref = all[KeyboardPrefs.AUTO_CORRECT] as Boolean
         suggestionsPref = all[KeyboardPrefs.SUGGESTIONS] as Boolean
+        clipboardPref = all[KeyboardPrefs.CLIPBOARD] as Boolean
+        autoPunctuationPref = all[KeyboardPrefs.AUTO_PUNCTUATION] as Boolean
         view?.numberHints = all[KeyboardPrefs.NUMBER_HINTS] as Boolean
         view?.symbolHints = all[KeyboardPrefs.SYMBOL_HINTS] as Boolean
         view?.keyPreview = all[KeyboardPrefs.KEY_PREVIEW] as Boolean
@@ -176,6 +189,7 @@ class SafereenKeyboard : InputMethodService(), KeyboardView.Listener, KeyboardRo
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        cancelDictation()
         spellRequest++
         undo = null
         autoSpace = false
@@ -187,6 +201,7 @@ class SafereenKeyboard : InputMethodService(), KeyboardView.Listener, KeyboardRo
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        cancelDictation()
         loadPrefs()
         root?.showKeys()
         // Os gestos do Safereen usam a borda de baixo: as teclas ficam acima dela.
@@ -203,6 +218,13 @@ class SafereenKeyboard : InputMethodService(), KeyboardView.Listener, KeyboardRo
             variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
             variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
             variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+        passwordField = (klass == InputType.TYPE_CLASS_TEXT && variation in setOf(
+            InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+        )) || (klass == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+        // O teclado pode ter sido aberto depois da cópia.
+        captureClip()
         autoCaps = !noCaps && autoCapsPref
         enterAction = if (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) {
             EditorInfo.IME_ACTION_NONE
@@ -328,6 +350,8 @@ class SafereenKeyboard : InputMethodService(), KeyboardView.Listener, KeyboardRo
     }
 
     override fun onDestroy() {
+        cancelDictation()
+        getSystemService(ClipboardManager::class.java)?.removePrimaryClipChangedListener(clipListener)
         spellerThread.shutdown()
         super.onDestroy()
     }
@@ -538,8 +562,101 @@ class SafereenKeyboard : InputMethodService(), KeyboardView.Listener, KeyboardRo
         root?.showGif()
     }
 
+    /** Com o histórico desligado (ou a tela bloqueada), só cola o último. */
     override fun onPaste() {
-        currentInputConnection?.performContextMenuAction(android.R.id.paste)
+        val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        if (clipboardPref && !locked) {
+            captureClip()
+            root?.showClipboard()
+        } else {
+            currentInputConnection?.performContextMenuAction(android.R.id.paste)
+        }
+    }
+
+    override fun onClipPicked(text: String) {
+        currentInputConnection?.commitText(text, 1)
+        root?.showKeys()
+    }
+
+    private fun captureClip() {
+        // Copiado dentro de um campo de senha não entra no histórico.
+        if (clipboardPref && !passwordField) runCatching { ClipHistory.capture(this) }
+    }
+
+    // Ditado
+
+    private var dictation: Dictation? = null
+    private var dictationBefore = ""
+    private var autoPeriod = false
+
+    override fun onMic() {
+        if (passwordField) return toast("O ditado não funciona em campos de senha")
+        if (!Dictation.isAvailable(this)) return toast("Este celular não tem reconhecimento de voz")
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            startActivity(
+                Intent(this, MicPermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            return
+        }
+        autoPeriod = false
+        beginUtterance()
+        root?.showVoice()
+        (dictation ?: Dictation(this, this).also { dictation = it }).start(language)
+    }
+
+    override fun onStopDictation() {
+        dictation?.stop()
+    }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+
+    private fun beginUtterance() {
+        dictationBefore = currentInputConnection?.getTextBeforeCursor(80, 0)?.toString().orEmpty()
+    }
+
+    private fun formatSpeech(text: String, final: Boolean) = DictationText.format(
+        text,
+        language,
+        dictationBefore,
+        caps = autoCaps,
+        final = final,
+        auto = autoPunctuationPref && fieldSuggests,
+        afterAutoPeriod = autoPeriod,
+    )
+
+    override fun onSpeechPartial(text: String) {
+        currentInputConnection?.setComposingText(formatSpeech(text, final = false).text, 1)
+    }
+
+    override fun onSpeechFinal(text: String) {
+        val ic = currentInputConnection ?: return
+        val result = formatSpeech(text, final = true)
+        ic.beginBatchEdit()
+        ic.setComposingText("", 1)
+        if (result.eat > 0) ic.deleteSurroundingText(result.eat, 0)
+        ic.commitText(result.text, 1)
+        ic.endBatchEdit()
+        autoPeriod = result.autoPeriod
+        // A próxima fala continua daqui, mesmo que o app demore a atualizar.
+        dictationBefore = (dictationBefore.dropLast(result.eat) + result.text).takeLast(80)
+    }
+
+    override fun onSpeechLevel(level: Float) {
+        root?.voiceLevel(level)
+    }
+
+    override fun onSpeechEnd(error: String?) {
+        currentInputConnection?.finishComposingText()
+        if (root?.mode == KeyboardRoot.Mode.VOICE) root?.showKeys()
+        updateAutoShift()
+        updateSuggestions()
+        if (error != null) toast(error)
+    }
+
+    private fun cancelDictation() {
+        if (dictation?.active != true) return
+        dictation?.cancel()
+        currentInputConnection?.finishComposingText()
     }
 
     // KeyboardRoot.Listener

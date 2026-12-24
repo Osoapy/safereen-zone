@@ -32,7 +32,7 @@ class FirebaseSetupPage extends StatelessWidget {
                     style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 10),
-                  const Text(
+                  Text(
                     'As credenciais do projeto antigo não estavam no repositório. '
                     'Adicione-as ao arquivo firebase.json e execute usando '
                     '--dart-define-from-file=firebase.json.',

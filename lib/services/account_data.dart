@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../notes/shared_notes.dart';
+
 /// Apaga do Firestore tudo o que pertence a uma conta.
 abstract final class AccountData {
   /// Coleções de users/{uid}. Toda coleção nova precisa entrar aqui (o teste
@@ -9,18 +11,23 @@ abstract final class AccountData {
     'automations',
     'counters',
     'decks',
-    'expenses',
+    'expenses', // app Gastos, removido: limpa os dados antigos
     'focus',
     'journalEntries',
     'moods',
+    'notes',
     'settings',
     'tasks',
     'timers',
   ];
 
+  /// 'campaigns' e 'entries' são do antigo módulo de RPG.
+  ///
   /// Subcoleções: o Firestore não as apaga junto com o documento pai.
   static const children = <String, List<String>>{
+    'counters': ['days'],
     'decks': ['cards'],
+    'notes': ['media'],
     'campaigns': ['categories', 'entries'],
     'entries': ['media'],
   };
@@ -39,6 +46,7 @@ abstract final class AccountData {
         db.collection('rpg').doc(uid).collection('campaigns'),
       );
     }
+    await SharedNotes(user).forgetAll();
     for (final name in collections) {
       await _deleteCollection(user.collection(name));
     }

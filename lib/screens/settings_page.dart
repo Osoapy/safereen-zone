@@ -1,12 +1,13 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../calls/call_filter.dart';
 import '../launcher/launcher_bridge.dart';
-import '../rpg/rpg_models.dart';
 import '../services/update_service.dart';
 import '../services/user_preferences.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_motion.dart';
+import '../theme/app_theme.dart';
 import '../widgets/update_dialog.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -28,6 +29,21 @@ class SettingsPage extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(22, 20, 22, 40),
               children: [
+                const _SectionTitle('Aparência'),
+                const SizedBox(height: 8),
+                const _ThemePicker(),
+                const SizedBox(height: 12),
+                ValueListenableBuilder<bool>(
+                  valueListenable: AppMotion.enabled,
+                  builder: (context, enabled, _) => _SettingSwitch(
+                    icon: Icons.animation_rounded,
+                    title: 'Animações',
+                    subtitle: 'Desligue para as telas mudarem na hora.',
+                    value: enabled,
+                    onChanged: AppMotion.set,
+                  ),
+                ),
+                const SizedBox(height: 26),
                 const _SectionTitle('Apps visíveis'),
                 const SizedBox(height: 8),
                 _SettingSwitch(
@@ -42,6 +58,12 @@ class SettingsPage extends StatelessWidget {
                   title: 'Lista de tarefas',
                   value: UserPreferences.value(data, 'showTasks'),
                   onChanged: (value) => UserPreferences.set('showTasks', value),
+                ),
+                _SettingSwitch(
+                  icon: Icons.lightbulb_outline_rounded,
+                  title: 'Notas',
+                  value: UserPreferences.value(data, 'showNotes'),
+                  onChanged: (value) => UserPreferences.set('showNotes', value),
                 ),
                 _SettingSwitch(
                   icon: Icons.auto_stories_rounded,
@@ -84,13 +106,6 @@ class SettingsPage extends StatelessWidget {
                   value: UserPreferences.value(data, 'showFocus'),
                   onChanged: (value) => UserPreferences.set('showFocus', value),
                 ),
-                _SettingSwitch(
-                  icon: Icons.account_balance_wallet_rounded,
-                  title: 'Gastos',
-                  value: UserPreferences.value(data, 'showExpenses'),
-                  onChanged: (value) =>
-                      UserPreferences.set('showExpenses', value),
-                ),
                 if (LauncherBridge.isSupported)
                   _SettingSwitch(
                     icon: Icons.home_rounded,
@@ -107,12 +122,13 @@ class SettingsPage extends StatelessWidget {
                     onChanged: (value) =>
                         UserPreferences.set('showKeyboard', value),
                   ),
-                if (RpgAccess.isMaster(FirebaseAuth.instance.currentUser))
+                if (CallFilter.isSupported)
                   _SettingSwitch(
-                    icon: Icons.auto_stories_rounded,
-                    title: 'Grimório',
-                    value: UserPreferences.value(data, 'showRpg'),
-                    onChanged: (value) => UserPreferences.set('showRpg', value),
+                    icon: Icons.phone_disabled_rounded,
+                    title: 'Chamadas',
+                    value: UserPreferences.value(data, 'showCalls'),
+                    onChanged: (value) =>
+                        UserPreferences.set('showCalls', value),
                   ),
                 const SizedBox(height: 26),
                 const _SectionTitle('Contadores'),
@@ -151,6 +167,25 @@ class SettingsPage extends StatelessWidget {
   );
 }
 
+class _ThemePicker extends StatelessWidget {
+  const _ThemePicker();
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
+    valueListenable: AppTheme.mode,
+    builder: (context, mode, _) => SegmentedButton<ThemeMode>(
+      showSelectedIcon: false,
+      segments: const [
+        ButtonSegment(value: ThemeMode.system, label: Text('Automático')),
+        ButtonSegment(value: ThemeMode.light, label: Text('Claro')),
+        ButtonSegment(value: ThemeMode.dark, label: Text('Escuro')),
+      ],
+      selected: {mode},
+      onSelectionChanged: (value) => AppTheme.set(value.first),
+    ),
+  );
+}
+
 class _SectionTitle extends StatelessWidget {
   const _SectionTitle(this.text);
   final String text;
@@ -184,7 +219,7 @@ class _SettingSwitch extends StatelessWidget {
       child: SwitchListTile(
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: AppColors.sand),
+          side: BorderSide(color: AppColors.sand),
         ),
         secondary: Icon(icon, color: AppColors.purple),
         title: Text(title),
@@ -229,9 +264,9 @@ class _UpdateTileState extends State<_UpdateTile> {
     child: ListTile(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
-        side: const BorderSide(color: AppColors.sand),
+        side: BorderSide(color: AppColors.sand),
       ),
-      leading: const Icon(Icons.system_update_rounded, color: AppColors.purple),
+      leading: Icon(Icons.system_update_rounded, color: AppColors.purple),
       title: const Text('Procurar atualizações'),
       subtitle: Text('Versão instalada: $_version'),
       trailing: _checking

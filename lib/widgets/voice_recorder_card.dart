@@ -10,9 +10,9 @@ import 'package:record/record.dart';
 import '../services/media_codec.dart';
 import '../services/user_preferences.dart';
 import '../theme/app_colors.dart';
-import '../widgets/notice.dart';
+import 'notice.dart';
 
-/// Grava, toca, regrava e apaga a voz de um NPC.
+/// Grava, toca, regrava e apaga um áudio.
 ///
 /// O áudio é AAC mono a 32 kbps (≈ 4 KB/s), limitado a 2 minutos para caber (em base64)
 /// num documento do Firestore.
@@ -112,7 +112,7 @@ class _VoiceRecorderCardState extends State<VoiceRecorderCard> {
   Future<void> _prepare(Uint8List audio) async {
     final dir = await getTemporaryDirectory();
     final file = File(
-      '${dir.path}/rpg_voice_${DateTime.now().microsecondsSinceEpoch}.m4a',
+      '${dir.path}/voice_${DateTime.now().microsecondsSinceEpoch}.m4a',
     );
     await file.writeAsBytes(audio, flush: true);
     await _player.setSource(DeviceFileSource(file.path, mimeType: 'audio/mp4'));
@@ -128,13 +128,12 @@ class _VoiceRecorderCardState extends State<VoiceRecorderCard> {
 
   Future<void> _startRecording() async {
     if (!await _recorder.hasPermission()) {
-      _message('Permita o uso do microfone para gravar a voz.');
+      _message('Permita o uso do microfone para gravar.');
       return;
     }
     await _player.stop();
     final dir = await getTemporaryDirectory();
-    final path =
-        '${dir.path}/rpg_rec_${DateTime.now().microsecondsSinceEpoch}.m4a';
+    final path = '${dir.path}/rec_${DateTime.now().microsecondsSinceEpoch}.m4a';
     await _recorder.start(
       const RecordConfig(
         encoder: AudioEncoder.aacLc,
@@ -187,7 +186,7 @@ class _VoiceRecorderCardState extends State<VoiceRecorderCard> {
       await widget.onSave(bytes, _stopwatch.elapsedMilliseconds);
       await _prepare(bytes);
     } catch (error) {
-      _message('Não foi possível salvar a voz: $error');
+      _message('Não foi possível salvar o áudio: $error');
       if (mounted) {
         setState(() => _mode = _audio == null ? _Mode.empty : _Mode.ready);
       }
@@ -252,12 +251,12 @@ class _VoiceRecorderCardState extends State<VoiceRecorderCard> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Row(
+        Row(
           children: [
-            Icon(Icons.record_voice_over_rounded, color: AppColors.purple),
-            SizedBox(width: 10),
-            Text(
-              'Voz do personagem',
+            Icon(Icons.graphic_eq_rounded, color: AppColors.purple),
+            const SizedBox(width: 10),
+            const Text(
+              'Gravação',
               style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
             ),
           ],
@@ -366,7 +365,7 @@ class _VoiceRecorderCardState extends State<VoiceRecorderCard> {
             ),
             Text(
               '${_format(_position)} / ${_format(_duration)}',
-              style: const TextStyle(color: AppColors.muted, fontSize: 13),
+              style: TextStyle(color: AppColors.muted, fontSize: 13),
             ),
           ],
         ),

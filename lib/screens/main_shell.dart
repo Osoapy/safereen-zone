@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../calls/call_filter.dart';
+import '../calls/call_filter_page.dart';
 import '../theme/app_colors.dart';
 import '../widgets/brand_mark.dart';
 import '../widgets/update_dialog.dart';
@@ -14,16 +18,24 @@ import '../keyboard/keyboard_settings_page.dart';
 import '../widgets/bank_mode_tile.dart';
 import '../flashcards/flashcard_repository.dart';
 import '../flashcards/flashcards_page.dart';
-import '../rpg/rpg_home_page.dart';
-import '../rpg/rpg_models.dart';
 import '../services/account_sync.dart';
 import '../services/alarm_service.dart';
+import '../services/focus_timer.dart';
+import '../services/home_widgets.dart';
+import '../services/system_bridge.dart';
+import '../services/text_fold.dart';
+import '../notes/note_editor.dart';
+import '../notes/note_repository.dart';
+import '../notes/notes_page.dart';
+import '../widgets/global_search.dart';
+import '../widgets/motion.dart';
+import '../widgets/today_card.dart';
+import '../services/master_account.dart';
 import '../services/media_codec.dart';
 import '../services/task_reminders.dart';
 import '../services/user_preferences.dart';
 import 'account_page.dart';
 import 'counter_page.dart';
-import 'expenses_page.dart';
 import 'focus_page.dart';
 import 'journal_page.dart';
 import 'tasks_page.dart';
@@ -47,12 +59,35 @@ class _MainShellState extends State<MainShell> {
   DateTime _lastSync = DateTime.now();
   bool _syncing = false;
 
+  /// Traz o que os colaboradores mudam nas notas.
+  late final StreamSubscription<void> _sharedNotes;
+  late final _preferences = UserPreferences.stream;
+
+  /// Muda quando o resumo de hoje precisa ser conferido.
+  int _todayTick = 0;
+
+  DocumentReference<Map<String, dynamic>> get _account => FirebaseFirestore
+      .instance
+      .collection('users')
+      .doc(FirebaseAuth.instance.currentUser!.uid);
+
   @override
   void initState() {
     super.initState();
     _loadAvatar();
     _syncAlarms().whenComplete(FlashcardReminder.refresh);
-    _lifecycle = AppLifecycleListener(onResume: _syncOnResume);
+    _settleFocus();
+    HomeWidgets.sync(_account);
+    _sharedNotes = NoteRepository(_account).shared.mirror();
+    CallFilter.restore(_account).catchError(
+      (Object error) => debugPrint('Falha ao restaurar o filtro: $error'),
+    );
+    LaunchBridge.listen(_onLaunch);
+    _lifecycle = AppLifecycleListener(
+      onResume: _onResume,
+      // Saiu do app: os widgets mostram o que acabou de mudar.
+      onHide: () => _syncWidgets(),
+    );
     if (kReleaseMode) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => UpdatePrompt.checkOnLaunch(context),
@@ -62,9 +97,61 @@ class _MainShellState extends State<MainShell> {
 
   @override
   void dispose() {
+    _sharedNotes.cancel();
     _lifecycle.dispose();
+    LaunchBridge.stop();
     _search.dispose();
     super.dispose();
+  }
+
+  void _syncWidgets() {
+    if (FirebaseAuth.instance.currentUser == null) return;
+    HomeWidgets.sync(_account, fromCache: true);
+  }
+
+  void _onResume() {
+    if (FirebaseAuth.instance.currentUser == null) return;
+    _settleFocus();
+    _syncWidgets();
+    _syncOnResume();
+    setState(() => _todayTick++);
+  }
+
+  /// Conta a sessão de foco que terminou com o app fechado.
+  Future<void> _settleFocus() async {
+    try {
+      await FocusTimer.settle(_account);
+    } catch (error) {
+      debugPrint('Falha ao contar a sessão de foco: $error');
+    }
+  }
+
+  /// Aberto por um widget ou pelo "compartilhar" de outro app.
+  Future<void> _onLaunch(Launch launch) async {
+    if (!mounted) return;
+    final repo = NoteRepository(_account);
+    final Widget page;
+    switch (launch.target) {
+      case 'tasks':
+        page = const TasksPage();
+      case 'counters':
+        page = const CounterPage();
+      case 'new_note':
+        page = NoteEditor(repo: repo, initialText: launch.text ?? '');
+      case 'note':
+        final note = launch.id == null ? null : await repo.read(launch.id!);
+        page = note == null
+            ? const NotesPage()
+            : NoteEditor(repo: repo, note: note);
+      default:
+        page = const NotesPage();
+    }
+    if (!mounted) return;
+    Navigator.popUntil(context, (route) => route.isFirst);
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => page),
+    );
   }
 
   Future<void> _loadAvatar() async {
@@ -88,7 +175,7 @@ class _MainShellState extends State<MainShell> {
       FirebaseFirestore.instance.collection('users').doc(user.uid),
     );
     try {
-      await AlarmService.setMasterSound(RpgAccess.isMaster(user));
+      await AlarmService.setMasterSound(MasterAccount.isMaster(user));
       // Antes de reagendar: registra os alarmes pulados pela notificação.
       await AlarmUpcoming.reconcile();
       // Lido antes da conta: um alarme criado durante a sincronização não
@@ -181,6 +268,11 @@ class _MainShellState extends State<MainShell> {
                 title: const Text('Teclado'),
                 onTap: () => open(const KeyboardSettingsPage()),
               ),
+              ListTile(
+                leading: const Icon(Icons.phone_disabled_rounded),
+                title: const Text('Chamadas'),
+                onTap: () => open(const CallFilterPage()),
+              ),
             ],
             ListTile(
               leading: const Icon(Icons.person_rounded),
@@ -245,7 +337,7 @@ class _MainShellState extends State<MainShell> {
                               onTap: _openAccount,
                               borderRadius: BorderRadius.circular(99),
                               child: CircleAvatar(
-                                backgroundColor: AppColors.purple,
+                                backgroundColor: AppColors.violet,
                                 foregroundColor: Colors.white,
                                 backgroundImage: _avatarBytes != null
                                     ? MemoryImage(_avatarBytes!)
@@ -259,9 +351,9 @@ class _MainShellState extends State<MainShell> {
                       TextField(
                         controller: _search,
                         onChanged: (value) =>
-                            setState(() => _query = value.trim().toLowerCase()),
+                            setState(() => _query = value.trim()),
                         decoration: InputDecoration(
-                          hintText: 'Pesquisar apps',
+                          hintText: 'Pesquisar em tudo',
                           prefixIcon: const Icon(Icons.search_rounded),
                           suffixIcon: _query.isEmpty
                               ? null
@@ -305,308 +397,309 @@ class _MainShellState extends State<MainShell> {
                               fontWeight: FontWeight.w700,
                             ),
                           ),
-                          const SizedBox(height: 6),
-                          const Text(
-                            'O que você quer abrir hoje?',
-                            style: TextStyle(
-                              color: AppColors.muted,
-                              fontSize: 17,
-                            ),
-                          ),
-                          const SizedBox(height: 30),
+                          const SizedBox(height: 18),
                           StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                            stream: UserPreferences.stream,
+                            stream: _preferences,
                             builder: (context, preferences) => LayoutBuilder(
                               builder: (context, constraints) {
                                 final wide = constraints.maxWidth >= 620;
                                 final settings = preferences.data?.data();
-                                final cards = <({String key, _AppCard card})>[
-                                  if (UserPreferences.value(
-                                    settings,
-                                    'showCounters',
-                                  ))
-                                    (
-                                      key: 'contadores contador',
-                                      card: _AppCard(
-                                        title: 'Contadores',
-                                        color: AppColors.orange,
-                                        description:
-                                            'Crie e acompanhe tudo que importa para você.',
-                                        icon: Icons.add_chart_rounded,
-                                        onTap: () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) => const CounterPage(),
+                                final cards =
+                                    <({String key, _AppCard card})>[
+                                          if (UserPreferences.value(
+                                            settings,
+                                            'showCounters',
+                                          ))
+                                            (
+                                              key: 'contadores contador',
+                                              card: _AppCard(
+                                                title: 'Contadores',
+                                                color: AppColors.orange,
+                                                description:
+                                                    'Crie e acompanhe tudo que importa para você.',
+                                                icon: Icons.add_chart_rounded,
+                                                onTap: () => Navigator.push(
+                                                  context,
+                                                  MaterialPageRoute(
+                                                    builder: (_) =>
+                                                        const CounterPage(),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          if (UserPreferences.value(
+                                            settings,
+                                            'showTasks',
+                                          ))
+                                            (
+                                              key:
+                                                  'lista de tarefas tarefas ordenar',
+                                              card: _AppCard(
+                                                title: 'Lista de tarefas',
+                                                color: AppColors.green,
+                                                description:
+                                                    'Organize e reordene tarefas com números automáticos.',
+                                                icon: Icons
+                                                    .format_list_numbered_rounded,
+                                                onTap: () => Navigator.push(
+                                                  context,
+                                                  MaterialPageRoute(
+                                                    builder: (_) =>
+                                                        const TasksPage(),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          if (UserPreferences.value(
+                                            settings,
+                                            'showJournal',
+                                          ))
+                                            (
+                                              key: 'meu diário journal humor',
+                                              card: _AppCard(
+                                                title: 'Meu diário',
+                                                color: AppColors.violet,
+                                                description:
+                                                    'Registre seus dias, pensamentos e moods.',
+                                                icon:
+                                                    Icons.auto_stories_rounded,
+                                                onTap: () => Navigator.push(
+                                                  context,
+                                                  MaterialPageRoute(
+                                                    builder: (_) =>
+                                                        const JournalPage(),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          if (UserPreferences.value(
+                                            settings,
+                                            'showSudoku',
+                                          ))
+                                            (
+                                              key:
+                                                  'sudoku números jogo quebra cabeça',
+                                              card: _AppCard(
+                                                title: 'Sudoku',
+                                                color: AppColors.blue,
+                                                description:
+                                                    'Gere desafios novos em três níveis de dificuldade.',
+                                                icon: Icons.grid_on_rounded,
+                                                onTap: () => Navigator.push(
+                                                  context,
+                                                  MaterialPageRoute(
+                                                    builder: (_) =>
+                                                        const SudokuPage(),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          if (UserPreferences.value(
+                                            settings,
+                                            'showAlarms',
+                                          ))
+                                            (
+                                              key: 'alarmes despertador música',
+                                              card: _AppCard(
+                                                title: 'Alarmes',
+                                                color: AppColors.coral,
+                                                description:
+                                                    'Agende alarmes com sua música personalizada.',
+                                                icon: Icons.alarm_rounded,
+                                                onTap: () => Navigator.push(
+                                                  context,
+                                                  MaterialPageRoute(
+                                                    builder: (_) =>
+                                                        const AlarmsPage(),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          if (UserPreferences.value(
+                                            settings,
+                                            'showTimers',
+                                          ))
+                                            (
+                                              key:
+                                                  'timer cronômetro contagem regressiva',
+                                              card: _AppCard(
+                                                title: 'Timer',
+                                                color: AppColors.teal,
+                                                description:
+                                                    'Timers salvos que tocam o alarme no zero.',
+                                                icon: Icons
+                                                    .hourglass_bottom_rounded,
+                                                onTap: () => Navigator.push(
+                                                  context,
+                                                  MaterialPageRoute(
+                                                    builder: (_) =>
+                                                        const TimersPage(),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          if (UserPreferences.value(
+                                            settings,
+                                            'showFlashcards',
+                                          ))
+                                            (
+                                              key:
+                                                  'flashcards cartas estudo morse capitais decks',
+                                              card: _AppCard(
+                                                title: 'Flashcards',
+                                                color: AppColors.pink,
+                                                description:
+                                                    'Decks com repetição espaçada. Morse já vem pronto.',
+                                                icon: Icons.style_rounded,
+                                                onTap: () => Navigator.push(
+                                                  context,
+                                                  MaterialPageRoute(
+                                                    builder: (_) =>
+                                                        const FlashcardsPage(),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          if (UserPreferences.value(
+                                            settings,
+                                            'showFocus',
+                                          ))
+                                            (
+                                              key: 'foco pomodoro timer estudo',
+                                              card: _AppCard(
+                                                title: 'Foco',
+                                                color: AppColors.ochre,
+                                                description:
+                                                    'Timer Pomodoro com pausas e sessões do dia.',
+                                                icon: Icons.timer_rounded,
+                                                onTap: () => Navigator.push(
+                                                  context,
+                                                  MaterialPageRoute(
+                                                    builder: (_) =>
+                                                        const FocusPage(),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          if (LauncherBridge.isSupported &&
+                                              UserPreferences.value(
+                                                settings,
+                                                'showLauncher',
+                                              ))
+                                            (
+                                              key:
+                                                  'launcher tela inicial home relógio papel de parede ícones',
+                                              card: _AppCard(
+                                                title: 'Launcher',
+                                                color: AppColors.indigo,
+                                                description:
+                                                    'Tela inicial com relógio, favoritos e busca.',
+                                                icon: Icons.home_rounded,
+                                                onTap: () => Navigator.push(
+                                                  context,
+                                                  MaterialPageRoute(
+                                                    builder: (_) =>
+                                                        const LauncherSettingsPage(),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          if (LauncherBridge.isSupported &&
+                                              UserPreferences.value(
+                                                settings,
+                                                'showKeyboard',
+                                              ))
+                                            (
+                                              key:
+                                                  'teclado digitar emoji gif idioma vibração',
+                                              card: _AppCard(
+                                                title: 'Teclado',
+                                                color: AppColors.terracotta,
+                                                description:
+                                                    'Seu teclado com emojis, GIFs e três idiomas.',
+                                                icon: Icons.keyboard_rounded,
+                                                onTap: () => Navigator.push(
+                                                  context,
+                                                  MaterialPageRoute(
+                                                    builder: (_) =>
+                                                        const KeyboardSettingsPage(),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          if (CallFilter.isSupported &&
+                                              UserPreferences.value(
+                                                settings,
+                                                'showCalls',
+                                              ))
+                                            (
+                                              key:
+                                                  'chamadas ligação telefone golpe spam bloquear',
+                                              card: _AppCard(
+                                                title: 'Chamadas',
+                                                color: AppColors.coral,
+                                                description:
+                                                    'Desliga golpes e telemarketing antes de tocar.',
+                                                icon: Icons
+                                                    .phone_disabled_rounded,
+                                                onTap: () => Navigator.push(
+                                                  context,
+                                                  MaterialPageRoute(
+                                                    builder: (_) =>
+                                                        const CallFilterPage(),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          if (UserPreferences.value(
+                                            settings,
+                                            'showNotes',
+                                          ))
+                                            (
+                                              key:
+                                                  'notas keep lembretes listas desenho anotações',
+                                              card: _AppCard(
+                                                title: 'Notas',
+                                                color: AppColors.olive,
+                                                description:
+                                                    'Textos, listas, fotos, desenhos e lembretes.',
+                                                icon: Icons
+                                                    .lightbulb_outline_rounded,
+                                                onTap: () => Navigator.push(
+                                                  context,
+                                                  MaterialPageRoute(
+                                                    builder: (_) =>
+                                                        const NotesPage(),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          (
+                                            key:
+                                                'configurações ajustes preferências',
+                                            card: _AppCard(
+                                              title: 'Configurações',
+                                              color: AppColors.inkSurface,
+                                              description:
+                                                  'Personalize os apps e suas preferências.',
+                                              icon: Icons.tune_rounded,
+                                              onTap: () => Navigator.push(
+                                                context,
+                                                MaterialPageRoute(
+                                                  builder: (_) =>
+                                                      const SettingsPage(),
+                                                ),
+                                              ),
+                                            ),
                                           ),
-                                        ),
-                                      ),
-                                    ),
-                                  if (UserPreferences.value(
-                                    settings,
-                                    'showTasks',
-                                  ))
-                                    (
-                                      key: 'lista de tarefas tarefas ordenar',
-                                      card: _AppCard(
-                                        title: 'Lista de tarefas',
-                                        color: AppColors.green,
-                                        description:
-                                            'Organize e reordene tarefas com números automáticos.',
-                                        icon:
-                                            Icons.format_list_numbered_rounded,
-                                        onTap: () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) => const TasksPage(),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  if (UserPreferences.value(
-                                    settings,
-                                    'showJournal',
-                                  ))
-                                    (
-                                      key: 'meu diário journal notas',
-                                      card: _AppCard(
-                                        title: 'Meu diário',
-                                        color: AppColors.purple,
-                                        description:
-                                            'Registre seus dias, pensamentos e moods.',
-                                        icon: Icons.auto_stories_rounded,
-                                        onTap: () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) => const JournalPage(),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  if (UserPreferences.value(
-                                    settings,
-                                    'showSudoku',
-                                  ))
-                                    (
-                                      key: 'sudoku números jogo quebra cabeça',
-                                      card: _AppCard(
-                                        title: 'Sudoku',
-                                        color: AppColors.blue,
-                                        description:
-                                            'Gere desafios novos em três níveis de dificuldade.',
-                                        icon: Icons.grid_on_rounded,
-                                        onTap: () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) => const SudokuPage(),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  if (UserPreferences.value(
-                                    settings,
-                                    'showAlarms',
-                                  ))
-                                    (
-                                      key: 'alarmes despertador música',
-                                      card: _AppCard(
-                                        title: 'Alarmes',
-                                        color: AppColors.coral,
-                                        description:
-                                            'Agende alarmes com sua música personalizada.',
-                                        icon: Icons.alarm_rounded,
-                                        onTap: () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) => const AlarmsPage(),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  if (UserPreferences.value(
-                                    settings,
-                                    'showTimers',
-                                  ))
-                                    (
-                                      key:
-                                          'timer cronômetro contagem regressiva',
-                                      card: _AppCard(
-                                        title: 'Timer',
-                                        color: AppColors.teal,
-                                        description:
-                                            'Timers salvos que tocam o alarme no zero.',
-                                        icon: Icons.hourglass_bottom_rounded,
-                                        onTap: () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) => const TimersPage(),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  if (UserPreferences.value(
-                                    settings,
-                                    'showFlashcards',
-                                  ))
-                                    (
-                                      key:
-                                          'flashcards cartas estudo morse capitais decks',
-                                      card: _AppCard(
-                                        title: 'Flashcards',
-                                        color: AppColors.pink,
-                                        description:
-                                            'Decks com repetição espaçada. Morse já vem pronto.',
-                                        icon: Icons.style_rounded,
-                                        onTap: () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) =>
-                                                const FlashcardsPage(),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  if (UserPreferences.value(
-                                    settings,
-                                    'showFocus',
-                                  ))
-                                    (
-                                      key: 'foco pomodoro timer estudo',
-                                      card: _AppCard(
-                                        title: 'Foco',
-                                        color: AppColors.ochre,
-                                        description:
-                                            'Timer Pomodoro com pausas e sessões do dia.',
-                                        icon: Icons.timer_rounded,
-                                        onTap: () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) => const FocusPage(),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  if (UserPreferences.value(
-                                    settings,
-                                    'showExpenses',
-                                  ))
-                                    (
-                                      key: 'gastos dinheiro despesas finanças',
-                                      card: _AppCard(
-                                        title: 'Gastos',
-                                        color: AppColors.olive,
-                                        description:
-                                            'Anote despesas e veja o total do mês.',
-                                        icon: Icons
-                                            .account_balance_wallet_rounded,
-                                        onTap: () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) =>
-                                                const ExpensesPage(),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  if (LauncherBridge.isSupported &&
-                                      UserPreferences.value(
-                                        settings,
-                                        'showLauncher',
-                                      ))
-                                    (
-                                      key:
-                                          'launcher tela inicial home relógio papel de parede ícones',
-                                      card: _AppCard(
-                                        title: 'Launcher',
-                                        color: AppColors.indigo,
-                                        description:
-                                            'Tela inicial com relógio, favoritos e busca.',
-                                        icon: Icons.home_rounded,
-                                        onTap: () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) =>
-                                                const LauncherSettingsPage(),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  if (LauncherBridge.isSupported &&
-                                      UserPreferences.value(
-                                        settings,
-                                        'showKeyboard',
-                                      ))
-                                    (
-                                      key:
-                                          'teclado digitar emoji gif idioma vibração',
-                                      card: _AppCard(
-                                        title: 'Teclado',
-                                        color: AppColors.terracotta,
-                                        description:
-                                            'Seu teclado com emojis, GIFs e três idiomas.',
-                                        icon: Icons.keyboard_rounded,
-                                        onTap: () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) =>
-                                                const KeyboardSettingsPage(),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  // Só existe para a conta mestre (regra
-                                  // repetida no Firestore).
-                                  if (RpgAccess.isMaster(user) &&
-                                      UserPreferences.value(
-                                        settings,
-                                        'showRpg',
-                                      ))
-                                    (
-                                      key: 'grimório rpg campanhas npcs',
-                                      card: _AppCard(
-                                        title: 'Grimório',
-                                        color: AppColors.wine,
-                                        description:
-                                            'Campanhas, NPCs, locais e vozes.',
-                                        icon: Icons.auto_stories_rounded,
-                                        onTap: () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) => const RpgHomePage(),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  (
-                                    key: 'configurações ajustes preferências',
-                                    card: _AppCard(
-                                      title: 'Configurações',
-                                      color: AppColors.ink,
-                                      description:
-                                          'Personalize os apps e suas preferências.',
-                                      icon: Icons.tune_rounded,
-                                      onTap: () => Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => const SettingsPage(),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ].where((item) => item.key.contains(_query)).toList();
-                                if (cards.isEmpty) {
-                                  return const Padding(
-                                    padding: EdgeInsets.symmetric(vertical: 48),
-                                    child: Center(
-                                      child: Text(
-                                        'Nenhum app encontrado.',
-                                        style: TextStyle(
-                                          color: AppColors.muted,
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                }
-                                return GridView.count(
+                                        ]
+                                        .where(
+                                          (item) => foldText(
+                                            item.key,
+                                          ).contains(foldText(_query)),
+                                        )
+                                        .toList();
+                                final grid = GridView.count(
                                   crossAxisCount: 2,
                                   shrinkWrap: true,
                                   physics: const NeverScrollableScrollPhysics(),
@@ -616,8 +709,9 @@ class _MainShellState extends State<MainShell> {
                                   children: cards.indexed
                                       .map(
                                         (item) => TweenAnimationBuilder<double>(
+                                          key: ValueKey(item.$2.key),
                                           duration: Duration(
-                                            milliseconds: 360 + item.$1 * 120,
+                                            milliseconds: 320 + item.$1 * 60,
                                           ),
                                           curve: Curves.easeOutBack,
                                           tween: Tween(begin: 0, end: 1),
@@ -638,6 +732,43 @@ class _MainShellState extends State<MainShell> {
                                         ),
                                       )
                                       .toList(),
+                                );
+                                return Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Collapsible(
+                                      open: _query.isEmpty,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(
+                                          bottom: 22,
+                                        ),
+                                        child: TodayCard(
+                                          account: _account,
+                                          settings: settings,
+                                          refresh: _todayTick,
+                                        ),
+                                      ),
+                                    ),
+                                    AnimatedSize(
+                                      duration: Motion.medium,
+                                      curve: Curves.easeOutCubic,
+                                      alignment: Alignment.topCenter,
+                                      clipBehavior: Clip.none,
+                                      child: cards.isEmpty
+                                          ? const SizedBox(
+                                              width: double.infinity,
+                                            )
+                                          : grid,
+                                    ),
+                                    if (_query.isNotEmpty) ...[
+                                      const SizedBox(height: 18),
+                                      GlobalSearch(
+                                        account: _account,
+                                        query: _query,
+                                      ),
+                                    ],
+                                  ],
                                 );
                               },
                             ),

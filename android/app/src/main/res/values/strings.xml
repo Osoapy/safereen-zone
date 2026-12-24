@@ -6,4 +6,13 @@
     <string name="keyboard_subtype_pt">Português (Brasil)</string>
     <string name="keyboard_subtype_en">English (US)</string>
     <string name="keyboard_subtype_es">Español</string>
+    <string name="widget_tasks">Tarefas</string>
+    <string name="widget_tasks_empty">Nenhuma tarefa pendente</string>
+    <string name="widget_counters">Contadores</string>
+    <string name="widget_counters_empty">Nenhum contador</string>
+    <string name="widget_notes">Notas</string>
+    <string name="widget_notes_empty">Nenhuma nota</string>
+    <string name="widget_new_note">Nova nota</string>
+    <string name="share_as_note">Salvar nas Notas</string>
+    <string name="app_calls">Filtro de chamadas</string>
 </resources>

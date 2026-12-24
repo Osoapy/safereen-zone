@@ -54,7 +54,7 @@ abstract final class UserPreferences {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text(
-                    'Esta ação não poderá ser desfeita.',
+                    'Você ainda pode desfazer logo em seguida.',
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 14),

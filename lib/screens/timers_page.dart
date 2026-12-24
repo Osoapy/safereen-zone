@@ -10,9 +10,11 @@ import 'package:flutter/material.dart';
 import '../services/alarm_service.dart';
 import '../services/user_preferences.dart';
 import '../theme/app_colors.dart';
+import '../widgets/motion.dart';
 import '../services/offline_write.dart';
 import '../widgets/dispose_after_close.dart';
 import '../widgets/notice.dart';
+import '../widgets/undo.dart';
 import '../services/list_order.dart';
 
 /// "1:05:00", "25:00", "0:30".
@@ -123,7 +125,7 @@ class _TimersPageState extends State<TimersPage> {
               const SizedBox(height: 12),
               FilledButton.icon(
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.purple,
+                  backgroundColor: AppColors.violet,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
@@ -259,7 +261,8 @@ class _TimersPageState extends State<TimersPage> {
     try {
       if (!await UserPreferences.confirmDelete(context, 'timer')) return;
       await AlarmService.cancel((doc.data()['alarmId'] as num).toInt());
-      await doc.reference.delete().orQueued();
+      if (!mounted) return;
+      await deleteWithUndo(context, [doc], 'Timer excluído');
     } catch (error) {
       _message('Não foi possível excluir: $error');
     }
@@ -273,13 +276,14 @@ class _TimersPageState extends State<TimersPage> {
     ),
     floatingActionButton: FloatingActionButton.extended(
       onPressed: () => _edit(),
-      backgroundColor: AppColors.purple,
+      backgroundColor: AppColors.violet,
       foregroundColor: Colors.white,
       icon: const Icon(Icons.add_rounded),
       label: const Text('Novo timer'),
     ),
-    body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+    body: FadeStreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: _stream,
+      stateOf: (data) => data.docs.isEmpty,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return Center(child: Text('Erro: ${snapshot.error}'));
@@ -294,9 +298,9 @@ class _TimersPageState extends State<TimersPage> {
           override: _order,
         );
         if (docs.isEmpty) {
-          return const Center(
+          return Center(
             child: Padding(
-              padding: EdgeInsets.all(32),
+              padding: const EdgeInsets.all(32),
               child: Text(
                 'Nenhum timer salvo. Crie um com a minutagem que você usa sempre.',
                 textAlign: TextAlign.center,
@@ -308,17 +312,33 @@ class _TimersPageState extends State<TimersPage> {
         return Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
-            child: ReorderableListView.builder(
-              buildDefaultDragHandles: false,
-              padding: const EdgeInsets.fromLTRB(22, 8, 22, 110),
-              itemCount: docs.length,
-              onReorderItem: (from, to) => _reorder(docs, from, to),
-              proxyDecorator: (child, _, _) =>
-                  Material(type: MaterialType.transparency, child: child),
-              itemBuilder: (context, index) => Padding(
-                key: ValueKey(docs[index].id),
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _card(docs[index], index),
+            child: Presence<QueryDocumentSnapshot<Map<String, dynamic>>>(
+              items: docs,
+              id: (doc) => doc.id,
+              builder: (context, items) => ReorderableListView.builder(
+                buildDefaultDragHandles: false,
+                padding: const EdgeInsets.fromLTRB(22, 8, 22, 110),
+                itemCount: items.length,
+                onReorderItem: (from, to) {
+                  if (items[from].leaving) return;
+                  final move = presentMove(items, from, to);
+                  _reorder(docs, move.from, move.to);
+                },
+                proxyDecorator: (child, _, _) =>
+                    Material(type: MaterialType.transparency, child: child),
+                itemBuilder: (context, index) => KeyedSubtree(
+                  key: ValueKey(items[index].id),
+                  child: items[index].wrap(
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _card(
+                        items[index].item,
+                        index,
+                        leaving: items[index].leaving,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -327,13 +347,17 @@ class _TimersPageState extends State<TimersPage> {
     ),
   );
 
-  Widget _card(QueryDocumentSnapshot<Map<String, dynamic>> doc, int index) {
+  Widget _card(
+    QueryDocumentSnapshot<Map<String, dynamic>> doc,
+    int index, {
+    bool leaving = false,
+  }) {
     final data = doc.data();
     final total = Duration(seconds: (data['seconds'] as num?)?.toInt() ?? 0);
     // Chegou a zero: o alarme já tocou; o timer volta a ser um timer normal,
     // com a duração cheia e editável.
     final ended = data['endsAt'] != null && _left(data) <= Duration.zero;
-    if (ended) _clearEnded(doc);
+    if (ended && !leaving) _clearEnded(doc);
     final running = data['endsAt'] != null && !ended;
     final paused = data['leftMs'] != null;
     var left = _left(data);
@@ -342,7 +366,8 @@ class _TimersPageState extends State<TimersPage> {
         ? 0.0
         : 1 - left.inMilliseconds / total.inMilliseconds;
     final color = running ? AppColors.purple : AppColors.muted;
-    return Container(
+    return AnimatedContainer(
+      duration: Motion.medium,
       padding: const EdgeInsets.fromLTRB(6, 14, 10, 14),
       decoration: BoxDecoration(
         color: AppColors.softCream,
@@ -360,10 +385,13 @@ class _TimersPageState extends State<TimersPage> {
             children: [
               ReorderableDragStartListener(
                 index: index,
-                child: const Tooltip(
+                child: Tooltip(
                   message: 'Arraste para mudar a ordem',
                   child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 8, vertical: 16),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 16,
+                    ),
                     child: Icon(
                       Icons.drag_indicator_rounded,
                       color: AppColors.muted,
@@ -399,24 +427,21 @@ class _TimersPageState extends State<TimersPage> {
                   ),
                 ),
               ),
-              if (running)
-                IconButton.filled(
-                  tooltip: 'Pausar',
-                  style: IconButton.styleFrom(
-                    backgroundColor: AppColors.purple,
-                  ),
-                  iconSize: 30,
-                  onPressed: () => _pause(doc),
-                  icon: const Icon(Icons.pause_rounded),
-                )
-              else
-                IconButton.filled(
-                  tooltip: paused ? 'Continuar' : 'Iniciar',
-                  style: IconButton.styleFrom(backgroundColor: AppColors.green),
-                  iconSize: 30,
-                  onPressed: () => _start(doc),
-                  icon: const Icon(Icons.play_arrow_rounded),
+              IconButton.filled(
+                tooltip: running
+                    ? 'Pausar'
+                    : paused
+                    ? 'Continuar'
+                    : 'Iniciar',
+                style: IconButton.styleFrom(
+                  backgroundColor: running ? AppColors.violet : AppColors.green,
                 ),
+                iconSize: 30,
+                onPressed: () => running ? _pause(doc) : _start(doc),
+                icon: SwapIcon(
+                  running ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                ),
+              ),
               if (running || paused)
                 IconButton(
                   tooltip: 'Zerar',
@@ -432,18 +457,13 @@ class _TimersPageState extends State<TimersPage> {
                 ),
             ],
           ),
-          if (running || paused) ...[
-            const SizedBox(height: 10),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(99),
-              child: LinearProgressIndicator(
-                value: progress.clamp(0, 1),
-                minHeight: 8,
-                color: color,
-                backgroundColor: AppColors.sand,
-              ),
+          Collapsible(
+            open: running || paused,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: SmoothProgress(value: progress, color: color),
             ),
-          ],
+          ),
         ],
       ),
     );

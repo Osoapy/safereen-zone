@@ -1,7 +1,6 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:safereen_zone/screens/expenses_page.dart';
 import 'package:safereen_zone/screens/timers_page.dart';
 import 'package:safereen_zone/services/day_key.dart';
 import 'package:safereen_zone/services/media_codec.dart';
@@ -10,18 +9,6 @@ import 'package:safereen_zone/services/task_reminders.dart';
 void main() {
   test('day key is zero padded', () {
     expect(dayKey(DateTime(2026, 1, 5)), '2026-01-05');
-  });
-
-  test('money parsing and formatting in reais', () {
-    expect(parseCents('12,50'), 1250);
-    expect(parseCents('12.50'), 1250);
-    expect(parseCents('1.234,56'), 123456);
-    expect(parseCents('1.234'), 123400);
-    expect(parseCents('R\$ 7'), 700);
-    expect(parseCents('0'), isNull);
-    expect(parseCents('abc'), isNull);
-    expect(formatCents(123456), 'R\$ 1.234,56');
-    expect(formatCents(5), 'R\$ 0,05');
   });
 
   test('media codec round-trips base64 and ignores junk', () {

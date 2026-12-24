@@ -167,7 +167,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'O que há de novo',
                           style: TextStyle(
                             fontSize: 17,
@@ -215,7 +215,7 @@ class _UpdateDialogState extends State<_UpdateDialog>
           Text(
             'Baixando… ${((_progress ?? 0) * 100).round()}%',
             textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.muted),
+            style: TextStyle(color: AppColors.muted),
           ),
         ],
       );
@@ -234,8 +234,8 @@ class _UpdateDialogState extends State<_UpdateDialog>
             ),
           ),
         if (_needsPermission)
-          const Padding(
-            padding: EdgeInsets.only(bottom: 10),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
             child: Text(
               'Permita "Instalar apps desconhecidos" para o Safereen Zone e volte aqui.',
               textAlign: TextAlign.center,
@@ -354,7 +354,7 @@ class _ReleaseNotes extends StatelessWidget {
         .where((line) => line.trim().isNotEmpty)
         .toList();
     if (lines.isEmpty) {
-      return const Text(
+      return Text(
         'Melhorias e correções.',
         style: TextStyle(color: AppColors.muted),
       );
@@ -373,7 +373,7 @@ class _ReleaseNotes extends StatelessWidget {
         padding: const EdgeInsets.only(top: 8, bottom: 4),
         child: Text(
           line.replaceFirst(RegExp(r'^#+\s*'), ''),
-          style: const TextStyle(
+          style: TextStyle(
             fontWeight: FontWeight.w700,
             color: AppColors.purple,
           ),
@@ -400,7 +400,7 @@ class _ReleaseNotes extends StatelessWidget {
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(color: AppColors.ink, height: 1.35),
+              style: TextStyle(color: AppColors.ink, height: 1.35),
             ),
           ),
         ],

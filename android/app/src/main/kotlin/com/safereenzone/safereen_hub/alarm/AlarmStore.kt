@@ -1,23 +1,49 @@
 package com.safereenzone.safereen_hub.alarm
 
 import android.content.Context
+import android.content.Intent
 import org.json.JSONObject
 
-/** Um alarme agendado no AlarmManager. `weekly` reagenda +7 dias ao tocar. */
+/**
+ * Um alarme agendado no AlarmManager. `weekly` reagenda +7 dias ao tocar.
+ *
+ * `gradual`: o volume sobe aos poucos. `snoozeMinutes`: 0 = sem soneca.
+ * `challenge`: só para depois de resolver contas.
+ */
 data class StoredAlarm(
     val id: Int,
     val title: String,
     val triggerAt: Long,
     val weekly: Boolean,
+    val gradual: Boolean = false,
+    val snoozeMinutes: Int = DEFAULT_SNOOZE_MINUTES,
+    val challenge: Boolean = false,
 ) {
     fun toJson(): String = JSONObject()
         .put("id", id)
         .put("title", title)
         .put("triggerAt", triggerAt)
         .put("weekly", weekly)
+        .put("gradual", gradual)
+        .put("snoozeMinutes", snoozeMinutes)
+        .put("challenge", challenge)
         .toString()
 
+    /** O mesmo alarme, daqui a [snoozeMinutes], com as mesmas opções. */
+    fun snoozed(now: Long = System.currentTimeMillis()): StoredAlarm = copy(
+        id = AlarmRingingService.snoozeId(id),
+        triggerAt = now + snoozeMinutes * 60_000L,
+        weekly = false,
+    )
+
+    fun putIn(intent: Intent): Intent = intent.putExtra(EXTRA_ALARM, toJson())
+
     companion object {
+        const val DEFAULT_SNOOZE_MINUTES = 10
+        private const val EXTRA_ALARM = "alarm_json"
+
+        fun from(intent: Intent?): StoredAlarm? = intent?.getStringExtra(EXTRA_ALARM)?.let(::fromJson)
+
         fun fromJson(raw: String): StoredAlarm? = try {
             val json = JSONObject(raw)
             StoredAlarm(
@@ -25,6 +51,9 @@ data class StoredAlarm(
                 json.optString("title", "Alarme"),
                 json.getLong("triggerAt"),
                 json.optBoolean("weekly", false),
+                json.optBoolean("gradual", false),
+                json.optInt("snoozeMinutes", DEFAULT_SNOOZE_MINUTES),
+                json.optBoolean("challenge", false),
             )
         } catch (_: Exception) {
             null

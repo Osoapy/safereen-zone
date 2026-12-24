@@ -170,7 +170,7 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
                         onChanged: (v) => _set('language', v!),
                         activeColor: AppColors.purple,
                         title: Text(entry.value),
-                        secondary: const Icon(
+                        secondary: Icon(
                           Icons.translate_rounded,
                           color: AppColors.purple,
                         ),
@@ -184,7 +184,7 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
                 _Card(
                   children: [
                     SwitchListTile(
-                      secondary: const Icon(
+                      secondary: Icon(
                         Icons.vibration_rounded,
                         color: AppColors.purple,
                       ),
@@ -214,7 +214,7 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
                         ),
                       ),
                     SwitchListTile(
-                      secondary: const Icon(
+                      secondary: Icon(
                         Icons.volume_up_rounded,
                         color: AppColors.purple,
                       ),
@@ -223,7 +223,7 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
                       onChanged: (v) => _set('sound', v),
                     ),
                     SwitchListTile(
-                      secondary: const Icon(
+                      secondary: Icon(
                         Icons.zoom_in_rounded,
                         color: AppColors.purple,
                       ),
@@ -237,7 +237,7 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
                 _Card(
                   children: [
                     SwitchListTile(
-                      secondary: const Icon(
+                      secondary: Icon(
                         Icons.auto_fix_high_rounded,
                         color: AppColors.purple,
                       ),
@@ -249,7 +249,7 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
                       onChanged: (v) => _set('autoCorrect', v),
                     ),
                     SwitchListTile(
-                      secondary: const Icon(
+                      secondary: Icon(
                         Icons.short_text_rounded,
                         color: AppColors.purple,
                       ),
@@ -277,7 +277,7 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
                       onTap: _spellChecker,
                     ),
                     ListTile(
-                      leading: const Icon(
+                      leading: Icon(
                         Icons.delete_sweep_rounded,
                         color: AppColors.purple,
                       ),
@@ -295,7 +295,7 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
                 _Card(
                   children: [
                     SwitchListTile(
-                      secondary: const Icon(
+                      secondary: Icon(
                         Icons.text_fields_rounded,
                         color: AppColors.purple,
                       ),
@@ -305,7 +305,7 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
                       onChanged: (v) => _set('autoCaps', v),
                     ),
                     SwitchListTile(
-                      secondary: const Icon(
+                      secondary: Icon(
                         Icons.space_bar_rounded,
                         color: AppColors.purple,
                       ),
@@ -315,7 +315,7 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
                       onChanged: (v) => _set('doubleSpacePeriod', v),
                     ),
                     SwitchListTile(
-                      secondary: const Icon(
+                      secondary: Icon(
                         Icons.pin_rounded,
                         color: AppColors.purple,
                       ),
@@ -327,7 +327,7 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
                       onChanged: (v) => _set('numberHints', v),
                     ),
                     SwitchListTile(
-                      secondary: const Icon(
+                      secondary: Icon(
                         Icons.alternate_email_rounded,
                         color: AppColors.purple,
                       ),
@@ -338,7 +338,7 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
                     ),
                     if (prefs.language == 'pt')
                       SwitchListTile(
-                        secondary: const Icon(
+                        secondary: Icon(
                           Icons.keyboard_alt_outlined,
                           color: AppColors.purple,
                         ),
@@ -350,6 +350,66 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
                         onChanged: (v) => _set('cedillaKey', v),
                       ),
                   ],
+                ),
+                const _Section('Área de transferência'),
+                _Card(
+                  children: [
+                    SwitchListTile(
+                      secondary: Icon(
+                        Icons.content_paste_rounded,
+                        color: AppColors.purple,
+                      ),
+                      title: const Text('Histórico do que foi copiado'),
+                      subtitle: const Text(
+                        'Fica só neste celular, por 1 dia. Desligar apaga.',
+                      ),
+                      value: prefs.clipboard,
+                      onChanged: (v) => _set('clipboard', v),
+                    ),
+                    if (prefs.clipboard)
+                      ListTile(
+                        leading: Icon(
+                          Icons.delete_sweep_rounded,
+                          color: AppColors.purple,
+                        ),
+                        title: const Text('Limpar o histórico'),
+                        onTap: () async {
+                          final messenger = ScaffoldMessenger.of(context);
+                          await KeyboardBridge.clearClipboard();
+                          messenger.showSnackBar(
+                            const SnackBar(content: Text('Histórico apagado.')),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+                const _Note(
+                  'Senhas marcadas pelos apps, ou que parecem senha, não são '
+                  'guardadas.',
+                ),
+                const _Section('Ditado'),
+                _Card(
+                  children: [
+                    SwitchListTile(
+                      secondary: Icon(
+                        Icons.mic_rounded,
+                        color: AppColors.purple,
+                      ),
+                      title: const Text('Pontuação automática'),
+                      subtitle: const Text(
+                        'Põe vírgula, ponto e interrogação quando o '
+                        'reconhecedor não põe.',
+                      ),
+                      value: prefs.autoPunctuation,
+                      onChanged: (v) => _set('autoPunctuation', v),
+                    ),
+                  ],
+                ),
+                const _Note(
+                  'Você também pode falar "vírgula", "ponto final", '
+                  '"interrogação", "nova linha" e "novo parágrafo". A voz é '
+                  'entendida pelo reconhecedor do celular (em geral, o do '
+                  'Google), que pode usar a internet.',
                 ),
                 const _Section('GIFs'),
                 _Card(
@@ -375,15 +435,14 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
                   ],
                 ),
                 const _Note(
-                  'O teclado só usa a internet na aba de GIFs, e só o texto '
-                  'da busca é enviado ao GIPHY. O que você digita nos apps '
-                  'não sai do celular.',
+                  'Na aba de GIFs, só o texto da busca é enviado ao GIPHY. O '
+                  'que você digita nos apps não sai do celular.',
                 ),
                 const _Section('Sistema'),
                 _Card(
                   children: [
                     ListTile(
-                      leading: const Icon(
+                      leading: Icon(
                         Icons.keyboard_rounded,
                         color: AppColors.purple,
                       ),
@@ -477,7 +536,7 @@ class _Card extends StatelessWidget {
     color: AppColors.softCream,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(20),
-      side: const BorderSide(color: AppColors.sand),
+      side: BorderSide(color: AppColors.sand),
     ),
     clipBehavior: Clip.antiAlias,
     child: Column(children: children),

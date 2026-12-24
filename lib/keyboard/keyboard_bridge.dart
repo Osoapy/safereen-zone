@@ -18,6 +18,8 @@ class KeyboardPrefs {
       symbolHints = data['symbolHints'] as bool? ?? true,
       keyPreview = data['keyPreview'] as bool? ?? true,
       cedillaKey = data['cedillaKey'] as bool? ?? false,
+      clipboard = data['clipboard'] as bool? ?? true,
+      autoPunctuation = data['autoPunctuation'] as bool? ?? true,
       giphyKey = data['giphyKey'] as String? ?? '',
       gifsReady = data['gifsReady'] as bool? ?? false;
 
@@ -33,6 +35,8 @@ class KeyboardPrefs {
   final bool symbolHints;
   final bool keyPreview;
   final bool cedillaKey;
+  final bool clipboard;
+  final bool autoPunctuation;
   final String giphyKey;
 
   /// Há uma chave do GIPHY (digitada aqui ou incluída no build).
@@ -82,6 +86,8 @@ abstract final class KeyboardBridge {
   static Future<bool> useSpellChecker() async =>
       await _channel.invokeMethod<bool>('useSpellChecker') ?? false;
   static Future<void> forgetWords() => _channel.invokeMethod('forgetWords');
+  static Future<void> clearClipboard() =>
+      _channel.invokeMethod('clearClipboard');
   static Future<void> openSpellChecker() =>
       _channel.invokeMethod('openSpellChecker');
   static Future<void> openGiphy() => _channel.invokeMethod('openGiphy');

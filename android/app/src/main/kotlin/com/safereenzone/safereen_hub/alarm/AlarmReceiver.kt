@@ -27,18 +27,10 @@ class AlarmReceiver : BroadcastReceiver() {
                 AlarmUpcoming.listener?.invoke()
             }
             ACTION_FALLBACK_SNOOZE -> {
-                val id = intent.getIntExtra(EXTRA_ID, 0)
-                AlarmScheduler.schedule(
-                    context,
-                    StoredAlarm(
-                        id = AlarmRingingService.snoozeId(id),
-                        title = intent.getStringExtra(EXTRA_TITLE) ?: "Alarme",
-                        triggerAt = System.currentTimeMillis() + 10 * 60_000L,
-                        weekly = false,
-                    ),
-                )
+                StoredAlarm.from(intent)?.let { AlarmScheduler.schedule(context, it.snoozed()) }
                 AlarmFallback.cancel(context)
             }
+            ACTION_FALLBACK_REPOST -> StoredAlarm.from(intent)?.let { AlarmFallback.post(context, it) }
         }
     }
 
@@ -55,16 +47,16 @@ class AlarmReceiver : BroadcastReceiver() {
         try {
             ContextCompat.startForegroundService(
                 context,
-                Intent(context, AlarmRingingService::class.java)
-                    .setAction(AlarmRingingService.ACTION_RING)
-                    .putExtra(EXTRA_ID, alarm.id)
-                    .putExtra(EXTRA_TITLE, alarm.title),
+                alarm.putIn(
+                    Intent(context, AlarmRingingService::class.java)
+                        .setAction(AlarmRingingService.ACTION_RING),
+                ),
             )
         } catch (_: IllegalStateException) {
             // O Android dá ~10 s para iniciar o serviço após o disparo. Se o
             // aparelho demorou (processo frio, sistema ocupado), o alarme toca
             // pela notificação insistente no canal de alarme.
-            AlarmFallback.post(context, alarm.id, alarm.title)
+            AlarmFallback.post(context, alarm)
         }
     }
 
@@ -74,8 +66,8 @@ class AlarmReceiver : BroadcastReceiver() {
         const val ACTION_SKIP = "com.safereenzone.safereen_hub.ALARM_SKIP"
         const val ACTION_FALLBACK_DISMISS = "com.safereenzone.safereen_hub.ALARM_FALLBACK_DISMISS"
         const val ACTION_FALLBACK_SNOOZE = "com.safereenzone.safereen_hub.ALARM_FALLBACK_SNOOZE"
+        const val ACTION_FALLBACK_REPOST = "com.safereenzone.safereen_hub.ALARM_FALLBACK_REPOST"
         const val EXTRA_ID = "alarm_id"
-        const val EXTRA_TITLE = "alarm_title"
         const val EXTRA_FALLBACK = "alarm_fallback"
     }
 }
@@ -89,18 +81,20 @@ object AlarmFallback {
     private const val CHANNEL_ID = "safereen_alarm_sound_v4"
     const val NOTIFICATION_ID = 7_332
 
-    fun post(context: Context, id: Int, title: String) {
+    fun post(context: Context, alarm: StoredAlarm) {
         ensureChannel(context)
         val open = PendingIntent.getActivity(
             context,
-            id,
-            AlarmActivity.intent(context, id, title, fallback = true),
+            alarm.id,
+            AlarmActivity.intent(context, alarm, fallback = true),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        // Com desafio, só a tela do alarme dispensa.
+        val dismiss = receiverIntent(context, AlarmReceiver.ACTION_FALLBACK_DISMISS, alarm)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_alarm)
             .setColor(0xFFFA7B32.toInt())
-            .setContentTitle(title)
+            .setContentTitle(alarm.title)
             .setContentText("Toque para abrir o alarme")
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -108,11 +102,22 @@ object AlarmFallback {
             .setOngoing(true)
             .setFullScreenIntent(open, true)
             .setContentIntent(open)
-            .addAction(0, "Adiar 10 min", receiverIntent(context, AlarmReceiver.ACTION_FALLBACK_SNOOZE, id, title))
-            .addAction(0, "Dispensar", receiverIntent(context, AlarmReceiver.ACTION_FALLBACK_DISMISS, id, title))
-            .setDeleteIntent(receiverIntent(context, AlarmReceiver.ACTION_FALLBACK_DISMISS, id, title))
-            .build()
-            .apply { flags = flags or Notification.FLAG_INSISTENT }
+            .setDeleteIntent(
+                if (alarm.challenge) {
+                    receiverIntent(context, AlarmReceiver.ACTION_FALLBACK_REPOST, alarm)
+                } else {
+                    dismiss
+                },
+            )
+        if (alarm.snoozeMinutes > 0) {
+            builder.addAction(
+                0,
+                "Adiar ${alarm.snoozeMinutes} min",
+                receiverIntent(context, AlarmReceiver.ACTION_FALLBACK_SNOOZE, alarm),
+            )
+        }
+        builder.addAction(0, "Dispensar", if (alarm.challenge) open else dismiss)
+        val notification = builder.build().apply { flags = flags or Notification.FLAG_INSISTENT }
         try {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
         } catch (_: SecurityException) {
@@ -124,14 +129,11 @@ object AlarmFallback {
         NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
     }
 
-    private fun receiverIntent(context: Context, action: String, id: Int, title: String) =
+    private fun receiverIntent(context: Context, action: String, alarm: StoredAlarm) =
         PendingIntent.getBroadcast(
             context,
             action.hashCode(),
-            Intent(context, AlarmReceiver::class.java)
-                .setAction(action)
-                .putExtra(AlarmReceiver.EXTRA_ID, id)
-                .putExtra(AlarmReceiver.EXTRA_TITLE, title),
+            alarm.putIn(Intent(context, AlarmReceiver::class.java).setAction(action)),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 

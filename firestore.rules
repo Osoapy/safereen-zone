@@ -7,6 +7,92 @@ service cloud.firestore {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
 
+    // Notas com colaboradores. Só participa quem tem conta e aceitou o convite.
+    //   owner:   uid de quem criou     uids:    quem participa (com o dono)
+    //   people:  nome e e-mail         invites: e-mails que não responderam
+    match /sharedNotes/{noteId} {
+      function uid() {
+        return request.auth.uid;
+      }
+      // E-mail confirmado: ninguém lê um convite criando conta com o e-mail
+      // de outra pessoa.
+      function invited(note) {
+        return request.auth.token.email_verified == true
+          && request.auth.token.email.lower() in note.invites;
+      }
+      function validContent(note) {
+        return (!('title' in note) || note.title is string)
+          && (!('text' in note) || note.text is string)
+          && (!('items' in note) || note.items is list)
+          && (!('styles' in note) || note.styles is list);
+      }
+      function changed() {
+        return request.resource.data.diff(resource.data).affectedKeys();
+      }
+      // Cada um só mexe no próprio cartão em "people".
+      function onlyMyCard() {
+        return request.resource.data.people.diff(resource.data.people)
+          .affectedKeys().hasOnly([uid()]);
+      }
+
+      allow read: if request.auth != null
+        && (uid() in resource.data.uids || invited(resource.data));
+
+      allow create: if request.auth != null
+        && request.resource.data.owner == uid()
+        && request.resource.data.uids == [uid()]
+        && request.resource.data.invites == []
+        && validContent(request.resource.data);
+
+      allow update: if request.auth != null
+        && validContent(request.resource.data)
+        && (
+          // Dono: convida e tira pessoas, mas não põe ninguém sem convite.
+          (resource.data.owner == uid()
+            && request.resource.data.owner == uid()
+            && uid() in request.resource.data.uids
+            && resource.data.uids.hasAll(request.resource.data.uids)
+            && request.resource.data.invites is list
+            && request.resource.data.invites.size() <= 20)
+          // Quem participa: só o conteúdo.
+          || (uid() in resource.data.uids
+            && changed().hasOnly(['title', 'text', 'styles', 'isList', 'items',
+              'images', 'drawings', 'thumb', 'hasAudio', 'updatedAt']))
+          // Sair da nota.
+          || (uid() in resource.data.uids
+            && resource.data.owner != uid()
+            && changed().hasOnly(['uids', 'people'])
+            && request.resource.data.uids.toSet()
+              == resource.data.uids.toSet().difference([uid()].toSet())
+            && onlyMyCard())
+          // Aceitar o convite.
+          || (invited(resource.data)
+            && changed().hasOnly(['uids', 'people', 'invites'])
+            && request.resource.data.uids.toSet()
+              == resource.data.uids.toSet().union([uid()].toSet())
+            && request.resource.data.invites.toSet()
+              == resource.data.invites.toSet()
+                .difference([request.auth.token.email.lower()].toSet())
+            && onlyMyCard()
+            && request.resource.data.people[uid()].email
+              == request.auth.token.email.lower())
+          // Recusar o convite.
+          || (invited(resource.data)
+            && changed().hasOnly(['invites'])
+            && request.resource.data.invites.toSet()
+              == resource.data.invites.toSet()
+                .difference([request.auth.token.email.lower()].toSet()))
+        );
+
+      allow delete: if request.auth != null && resource.data.owner == uid();
+
+      match /media/{mediaId} {
+        allow read, write: if request.auth != null
+          && request.auth.uid in
+            get(/databases/$(database)/documents/sharedNotes/$(noteId)).data.uids;
+      }
+    }
+
     // Módulo secreto de RPG: somente a conta mestre, e só na própria pasta.
     function isRpgMaster() {
       return request.auth != null

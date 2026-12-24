@@ -66,19 +66,21 @@ abstract final class TaskReminders {
     required int id,
     required String title,
     required TaskReminder reminder,
+    String body = 'Lembrete da sua lista de tarefas',
   }) async {
     if (!supported) return;
     await AlarmService.initialize();
     await cancel(id);
     if (!reminder.isActive) return;
     if (!reminder.repeats) {
-      await _one(id, title, reminder.at, null);
+      await _one(id, title, body, reminder.at, null);
       return;
     }
     for (final day in reminder.days) {
       await _one(
         id + day,
         title,
+        body,
         AlarmService.nextOccurrence(reminder.at, day),
         DateTimeComponents.dayOfWeekAndTime,
       );
@@ -88,12 +90,13 @@ abstract final class TaskReminders {
   static Future<void> _one(
     int id,
     String title,
+    String body,
     DateTime at,
     DateTimeComponents? repeat,
   ) => _plugin.zonedSchedule(
     id: id,
     title: title,
-    body: 'Lembrete da sua lista de tarefas',
+    body: body,
     scheduledDate: tz.TZDateTime.from(at, tz.local),
     notificationDetails: _details,
     androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
@@ -167,6 +170,7 @@ abstract final class TaskReminders {
             id: id,
             title: data['title'] as String? ?? 'Tarefa',
             reminder: reminder,
+            body: data['body'] as String? ?? 'Lembrete da sua lista de tarefas',
           );
         }
       } catch (_) {

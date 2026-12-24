@@ -7,7 +7,18 @@ import '../services/user_preferences.dart';
 import '../theme/app_colors.dart';
 import '../services/offline_write.dart';
 import '../widgets/dispose_after_close.dart';
+import '../widgets/motion.dart';
 import '../widgets/notice.dart';
+import '../widgets/undo.dart';
+
+typedef _Task = QueryDocumentSnapshot<Map<String, dynamic>>;
+
+/// Subtarefas gravadas dentro da tarefa.
+List<({String title, bool done})> subtasksOf(Map<String, dynamic> data) => [
+  for (final item in data['subtasks'] as List<dynamic>? ?? const [])
+    if (item is Map)
+      (title: item['title'] as String? ?? '', done: item['done'] == true),
+];
 
 /// Posição entre duas vizinhas (null = ponta da lista), para mover uma tarefa
 /// gravando só ela. Devolve null se não cabe mais nada no meio: aí é preciso
@@ -33,8 +44,20 @@ class TasksPage extends StatefulWidget {
 class _TasksPageState extends State<TasksPage> {
   late final CollectionReference<Map<String, dynamic>> _tasks;
   List<QueryDocumentSnapshot<Map<String, dynamic>>> _currentTasks = [];
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _stream;
   List<String>? _orderOverride;
+
+  /// Mudança de ordem mais nova: só ela solta [_orderOverride].
+  int _orderTurn = 0;
+
+  /// Renumerando a lista inteira: até acabar, nada mais pode mudar.
   bool _savingChanges = false;
+
+  /// Sendo excluídas: somem da lista antes de o servidor confirmar.
+  final _deleting = <String>{};
+  bool _showDone = false;
+
+  static bool _isDone(_Task task) => task.data()['done'] == true;
 
   @override
   void initState() {
@@ -45,6 +68,7 @@ class _TasksPageState extends State<TasksPage> {
             .collection('users')
             .doc(FirebaseAuth.instance.currentUser!.uid);
     _tasks = account.collection('tasks');
+    _stream = _tasks.snapshots();
   }
 
   static double? _positionOf(
@@ -132,7 +156,7 @@ class _TasksPageState extends State<TasksPage> {
         Flexible(
           child: Text(
             reminder.describe(),
-            style: const TextStyle(color: AppColors.muted, fontSize: 13),
+            style: TextStyle(color: AppColors.muted, fontSize: 13),
           ),
         ),
       ],
@@ -149,6 +173,11 @@ class _TasksPageState extends State<TasksPage> {
     final oldReminder = _reminderOf(data);
     DateTime? at = oldReminder?.at;
     final days = <int>{...?oldReminder?.days};
+    final subtasks = [
+      for (final item in subtasksOf(data))
+        (text: TextEditingController(text: item.title), done: item.done),
+    ];
+    final removed = <TextEditingController>[];
 
     Future<void> pickTime(
       BuildContext context,
@@ -208,8 +237,53 @@ class _TasksPageState extends State<TasksPage> {
                       labelText: 'O que precisa fazer?',
                     ),
                   ),
+                  for (final item in subtasks)
+                    Padding(
+                      key: ObjectKey(item.text),
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.subdirectory_arrow_right_rounded,
+                            color: AppColors.muted,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: TextField(
+                              controller: item.text,
+                              autofocus: item.text.text.isEmpty,
+                              textCapitalization: TextCapitalization.sentences,
+                              decoration: const InputDecoration(
+                                hintText: 'Subtarefa',
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Remover subtarefa',
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () => setDialogState(() {
+                              subtasks.remove(item);
+                              removed.add(item.text);
+                            }),
+                          ),
+                        ],
+                      ),
+                    ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () => setDialogState(
+                        () => subtasks.add((
+                          text: TextEditingController(),
+                          done: false,
+                        )),
+                      ),
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('Subtarefa'),
+                    ),
+                  ),
                   if (TaskReminders.supported) ...[
-                    const SizedBox(height: 12),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(
@@ -267,7 +341,7 @@ class _TasksPageState extends State<TasksPage> {
                             : days.length == 7
                             ? 'Todos os dias'
                             : 'Toda semana nos dias escolhidos',
-                        style: const TextStyle(color: AppColors.muted),
+                        style: TextStyle(color: AppColors.muted),
                       ),
                     ],
                   ],
@@ -302,6 +376,14 @@ class _TasksPageState extends State<TasksPage> {
     );
     final title = controller.text.trim();
     controller.disposeAfterClose();
+    final newSubtasks = [
+      for (final item in subtasks)
+        if (item.text.text.trim().isNotEmpty)
+          {'title': item.text.text.trim(), 'done': item.done},
+    ];
+    for (final field in [...subtasks.map((item) => item.text), ...removed]) {
+      field.disposeAfterClose();
+    }
     if (saved != true || title.isEmpty) return;
     final reminder = at == null
         ? null
@@ -313,13 +395,15 @@ class _TasksPageState extends State<TasksPage> {
         reference = task.reference;
         await reference.update({
           'title': title,
+          'subtasks': newSubtasks,
           'updatedAt': FieldValue.serverTimestamp(),
         }).orQueued();
       } else {
         reference = _tasks.doc();
         final current = [..._currentTasks];
+        final turn = ++_orderTurn;
         setState(() {
-          _savingChanges = true;
+          _savingChanges = !_allPositioned(current);
           _orderOverride = [
             ..._currentTasks.map((item) => item.id),
             reference.id,
@@ -332,6 +416,7 @@ class _TasksPageState extends State<TasksPage> {
           final last = current.isEmpty ? null : _positionOf(current.last);
           await reference.set({
             'title': title,
+            if (newSubtasks.isNotEmpty) 'subtasks': newSubtasks,
             'done': false,
             'position': _allPositioned(current)
                 ? positionBetween(last, null)
@@ -340,12 +425,7 @@ class _TasksPageState extends State<TasksPage> {
             'updatedAt': FieldValue.serverTimestamp(),
           }).orQueued();
         } finally {
-          if (mounted) {
-            setState(() {
-              _savingChanges = false;
-              _orderOverride = null;
-            });
-          }
+          _releaseOrder(turn);
         }
       }
       await _saveReminder(
@@ -356,14 +436,16 @@ class _TasksPageState extends State<TasksPage> {
         done: data['done'] as bool? ?? false,
       );
     } catch (error) {
-      if (mounted) {
-        setState(() {
-          _savingChanges = false;
-          _orderOverride = null;
-        });
-      }
       _showError('Não foi possível salvar a tarefa', error);
     }
+  }
+
+  void _releaseOrder(int turn) {
+    if (!mounted || turn != _orderTurn) return;
+    setState(() {
+      _savingChanges = false;
+      _orderOverride = null;
+    });
   }
 
   Future<void> _saveReminder(
@@ -434,57 +516,98 @@ class _TasksPageState extends State<TasksPage> {
   Future<void> _delete(QueryDocumentSnapshot<Map<String, dynamic>> task) async {
     try {
       if (!await UserPreferences.confirmDelete(context, 'tarefa')) return;
-      final remaining = _currentTasks
-          .where((item) => item.id != task.id)
-          .toList();
-      setState(() {
-        _savingChanges = true;
-        _orderOverride = remaining.map((item) => item.id).toList();
-      });
+      if (!mounted) return;
+      setState(() => _deleting.add(task.id));
       try {
         final reminderId = task.data()['reminderId'] as int?;
         if (reminderId != null) await TaskReminders.cancel(reminderId);
-        await task.reference.delete().orQueued();
+        if (!mounted) return;
+        await deleteWithUndo(
+          context,
+          [task],
+          'Tarefa excluída',
+          onUndo: () => _restoreReminders([task]),
+        );
       } finally {
-        if (mounted) {
-          setState(() {
-            _savingChanges = false;
-            _orderOverride = null;
-          });
-        }
+        if (mounted) setState(() => _deleting.remove(task.id));
       }
     } catch (error) {
-      if (mounted) {
-        setState(() {
-          _savingChanges = false;
-          _orderOverride = null;
-        });
-      }
       _showError('Não foi possível excluir a tarefa', error);
+    }
+  }
+
+  Future<void> _restoreReminders(List<_Task> tasks) => TaskReminders.syncAll([
+    for (final task in tasks)
+      {
+        ...task.data(),
+        'reminderAt': (task.data()['reminderAt'] as Timestamp?)?.toDate(),
+      },
+  ]);
+
+  Future<void> _clearDone(List<_Task> done) async {
+    try {
+      for (final task in done) {
+        final id = task.data()['reminderId'] as int?;
+        if (id != null) await TaskReminders.cancel(id);
+      }
+      if (!mounted) return;
+      await deleteWithUndo(
+        context,
+        done,
+        done.length == 1
+            ? '1 tarefa concluída apagada'
+            : '${done.length} tarefas concluídas apagadas',
+        onUndo: () => _restoreReminders(done),
+      );
+    } catch (error) {
+      _showError('Não foi possível limpar as concluídas', error);
+    }
+  }
+
+  Future<void> _toggleSubtask(_Task task, int index, bool done) async {
+    final items = subtasksOf(task.data());
+    try {
+      await task.reference.update({
+        'subtasks': [
+          for (final (position, item) in items.indexed)
+            {'title': item.title, 'done': position == index ? done : item.done},
+        ],
+        'updatedAt': FieldValue.serverTimestamp(),
+      }).orQueued();
+    } catch (error) {
+      _showError('Não foi possível atualizar a subtarefa', error);
     }
   }
 
   Future<void> _reorder(int oldIndex, int newIndex) async {
     if (_savingChanges) return;
-    final reordered = [..._currentTasks];
+    final current = _currentTasks.where((task) => !_deleting.contains(task.id));
+    final done = current.where(_isDone).toList();
+    final reordered = current.where((task) => !_isDone(task)).toList();
     final task = reordered.removeAt(oldIndex);
     reordered.insert(newIndex, task);
+    final position = _allPositioned(reordered)
+        ? positionBetween(
+            newIndex == 0 ? null : _positionOf(reordered[newIndex - 1]),
+            newIndex == reordered.length - 1
+                ? null
+                : _positionOf(reordered[newIndex + 1]),
+          )
+        : null;
 
+    final turn = ++_orderTurn;
     setState(() {
-      _savingChanges = true;
-      _orderOverride = reordered.map((item) => item.id).toList();
+      _savingChanges = position == null;
+      _orderOverride = [
+        ...reordered.map((item) => item.id),
+        ...done.map((item) => item.id),
+      ];
     });
     try {
-      final position = _allPositioned(reordered)
-          ? positionBetween(
-              newIndex == 0 ? null : _positionOf(reordered[newIndex - 1]),
-              newIndex == reordered.length - 1
-                  ? null
-                  : _positionOf(reordered[newIndex + 1]),
-            )
-          : null;
       if (position == null) {
-        await _renumber([for (final item in reordered) item.reference]);
+        await _renumber([
+          for (final item in [...reordered, ...done]) item.reference,
+        ]);
       } else {
         await task.reference.update({
           'position': position,
@@ -494,12 +617,7 @@ class _TasksPageState extends State<TasksPage> {
     } catch (error) {
       _showError('Não foi possível salvar a nova ordem', error);
     } finally {
-      if (mounted) {
-        setState(() {
-          _savingChanges = false;
-          _orderOverride = null;
-        });
-      }
+      _releaseOrder(turn);
     }
   }
 
@@ -516,8 +634,9 @@ class _TasksPageState extends State<TasksPage> {
       icon: const Icon(Icons.add_task_rounded),
       label: const Text('Adicionar tarefa'),
     ),
-    body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _tasks.snapshots(),
+    body: FadeStreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _stream,
+      stateOf: (data) => data.docs.isEmpty,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return Center(
@@ -536,7 +655,7 @@ class _TasksPageState extends State<TasksPage> {
         final tasks = _orderedTasks(snapshot.data!.docs);
         _currentTasks = tasks;
         if (tasks.isEmpty) {
-          return const Center(
+          return Center(
             child: Text(
               'Sua lista está vazia. Adicione a primeira tarefa!',
               style: TextStyle(color: AppColors.muted),
@@ -544,103 +663,242 @@ class _TasksPageState extends State<TasksPage> {
           );
         }
 
+        final shown = tasks.where((task) => !_deleting.contains(task.id));
+        final active = shown.where((task) => !_isDone(task)).toList();
+        final done = shown.where(_isDone).toList();
         return Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
-            child: Column(
+            // A barra fica por cima: não empurra a lista.
+            child: Stack(
               children: [
-                if (_savingChanges) const LinearProgressIndicator(),
-                Expanded(
-                  child: ReorderableListView.builder(
+                Presence<_Task>(
+                  items: active,
+                  id: (task) => task.id,
+                  hold: true,
+                  builder: (context, items) => ReorderableListView.builder(
                     buildDefaultDragHandles: false,
                     padding: const EdgeInsets.fromLTRB(22, 24, 22, 110),
-                    itemCount: tasks.length,
-                    onReorderItem: _reorder,
-                    itemBuilder: (context, index) {
-                      final task = tasks[index];
-                      final data = task.data();
-                      final done = data['done'] as bool? ?? false;
-                      return Padding(
-                        key: ValueKey(task.id),
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: AppColors.softCream,
-                            borderRadius: BorderRadius.circular(22),
-                            border: Border.all(color: AppColors.sand),
-                          ),
-                          child: Material(
-                            type: MaterialType.transparency,
-                            child: ListTile(
-                              contentPadding: const EdgeInsets.fromLTRB(
-                                12,
-                                4,
-                                4,
-                                4,
-                              ),
-                              leading: ReorderableDelayedDragStartListener(
-                                index: index,
-                                child: CircleAvatar(
-                                  backgroundColor: AppColors.green.withValues(
-                                    alpha: .16,
-                                  ),
-                                  foregroundColor: AppColors.ink,
-                                  child: Text(
-                                    '${index + 1}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              title: Text(
-                                data['title'] as String? ?? 'Tarefa',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  decoration: done
-                                      ? TextDecoration.lineThrough
-                                      : null,
-                                  color: done ? AppColors.muted : AppColors.ink,
-                                ),
-                              ),
-                              subtitle: _reminderLine(data),
-                              onTap: _savingChanges
-                                  ? null
-                                  : () => _openEditor(task: task),
-                              trailing: Wrap(
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  Checkbox(
-                                    value: done,
-                                    onChanged: _savingChanges
-                                        ? null
-                                        : (value) =>
-                                              _toggle(task, value ?? false),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Excluir tarefa',
-                                    onPressed: _savingChanges
-                                        ? null
-                                        : () => _delete(task),
-                                    color: Colors.redAccent,
-                                    icon: const Icon(
-                                      Icons.delete_outline_rounded,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
+                    itemCount: items.length,
+                    onReorderItem: (from, to) {
+                      if (items[from].leaving) return;
+                      final move = presentMove(items, from, to);
+                      _reorder(move.from, move.to);
                     },
+                    itemBuilder: (context, index) => KeyedSubtree(
+                      key: ValueKey(items[index].id),
+                      child: items[index].wrap(
+                        _tile(
+                          items[index].item,
+                          index: index,
+                          number: items
+                              .take(index)
+                              .where((entry) => !entry.leaving)
+                              .length,
+                          leaving: items[index].leaving,
+                        ),
+                      ),
+                    ),
+                    footer: Collapsible(
+                      open: done.isNotEmpty,
+                      child: _doneSection(done),
+                    ),
                   ),
                 ),
+                if (_savingChanges)
+                  const Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: LinearProgressIndicator(),
+                  ),
               ],
             ),
           ),
         );
       },
     ),
+  );
+
+  /// Arrastar o número muda a posição; as concluídas não têm posição.
+  Widget _handle(int? index, Widget child, {required bool enabled}) =>
+      index == null
+      ? child
+      : ReorderableDelayedDragStartListener(
+          index: index,
+          enabled: enabled,
+          child: child,
+        );
+
+  Widget? _details(_Task task) {
+    final reminder = _reminderLine(task.data());
+    final items = subtasksOf(task.data());
+    if (reminder == null && items.isEmpty) return null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ?reminder,
+        for (final (index, item) in items.indexed)
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => _toggleSubtask(task, index, !item.done),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(
+                children: [
+                  SwapIcon(
+                    item.done
+                        ? Icons.check_circle_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                    size: 20,
+                    color: item.done ? AppColors.green : AppColors.muted,
+                    semanticLabel: item.done ? 'Feita' : 'A fazer',
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: _TaskText(item.title, done: item.done)),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _doneSection(List<_Task> done) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Row(
+        children: [
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => setState(() => _showDone = !_showDone),
+                icon: AnimatedRotation(
+                  turns: _showDone ? .5 : 0,
+                  duration: Motion.medium,
+                  curve: Curves.easeOutCubic,
+                  child: const Icon(Icons.expand_more_rounded),
+                ),
+                label: Text('Concluídas (${done.length})'),
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: _savingChanges ? null : () => _clearDone(done),
+            child: const Text('Limpar concluídas'),
+          ),
+        ],
+      ),
+      const SizedBox(height: 8),
+      Collapsible(
+        open: _showDone,
+        child: Presence<_Task>(
+          items: done,
+          id: (task) => task.id,
+          hold: true,
+          builder: (context, items) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final entry in items)
+                KeyedSubtree(
+                  key: ValueKey(entry.id),
+                  child: entry.wrap(_tile(entry.item, leaving: entry.leaving)),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ],
+  );
+
+  /// [index] é a posição na lista de pendentes (null = concluída) e [number],
+  /// quantas vêm antes. Saindo ([leaving]), já mostra o estado novo.
+  Widget _tile(_Task task, {int? index, int number = 0, bool leaving = false}) {
+    final data = task.data();
+    final done =
+        _isDone(task) !=
+        (leaving &&
+            _currentTasks.any(
+              (other) => other.id == task.id && _isDone(other) != _isDone(task),
+            ));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColors.softCream,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: AppColors.sand),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: ListTile(
+            contentPadding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+            leading: _handle(
+              index,
+              CircleAvatar(
+                backgroundColor: AppColors.green.withValues(alpha: .16),
+                foregroundColor: AppColors.ink,
+                child: AnimatedSwitcher(
+                  duration: Motion.fast,
+                  child: done
+                      ? const Icon(Icons.check_rounded, key: ValueKey('done'))
+                      : Text(
+                          '${number + 1}',
+                          key: ValueKey(number),
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                ),
+              ),
+              enabled: !leaving,
+            ),
+            title: _TaskText(
+              data['title'] as String? ?? 'Tarefa',
+              done: done,
+              weight: FontWeight.w600,
+            ),
+            subtitle: _details(task),
+            onTap: _savingChanges ? null : () => _openEditor(task: task),
+            trailing: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Checkbox(
+                  value: done,
+                  onChanged: _savingChanges
+                      ? null
+                      : (value) => _toggle(task, value ?? false),
+                ),
+                IconButton(
+                  tooltip: 'Excluir tarefa',
+                  onPressed: _savingChanges ? null : () => _delete(task),
+                  color: Colors.redAccent,
+                  icon: const Icon(Icons.delete_outline_rounded),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Texto que vai ficando apagado e riscado ao concluir.
+class _TaskText extends StatelessWidget {
+  const _TaskText(this.text, {required this.done, this.weight});
+
+  final String text;
+  final bool done;
+  final FontWeight? weight;
+
+  @override
+  Widget build(BuildContext context) => AnimatedDefaultTextStyle(
+    duration: Motion.fast,
+    style: DefaultTextStyle.of(context).style.copyWith(
+      fontWeight: weight,
+      color: done ? AppColors.muted : AppColors.ink,
+      decoration: done ? TextDecoration.lineThrough : TextDecoration.none,
+    ),
+    child: Text(text),
   );
 }

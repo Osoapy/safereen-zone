@@ -22,6 +22,8 @@ object KeyboardPrefs {
     const val KEY_PREVIEW = "keyPreview"
     const val CEDILLA_KEY = "cedillaKey"
     const val GIPHY_KEY = "giphyKey"
+    const val CLIPBOARD = "clipboard"
+    const val AUTO_PUNCTUATION = "autoPunctuation"
 
     val languages = listOf("pt", "en", "es")
 
@@ -47,6 +49,8 @@ object KeyboardPrefs {
             SYMBOL_HINTS to p.getBoolean(SYMBOL_HINTS, true),
             KEY_PREVIEW to p.getBoolean(KEY_PREVIEW, true),
             CEDILLA_KEY to p.getBoolean(CEDILLA_KEY, false),
+            CLIPBOARD to p.getBoolean(CLIPBOARD, true),
+            AUTO_PUNCTUATION to p.getBoolean(AUTO_PUNCTUATION, true),
             GIPHY_KEY to (p.getString(GIPHY_KEY, null) ?: ""),
         )
     }

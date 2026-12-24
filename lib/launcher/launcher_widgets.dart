@@ -456,7 +456,7 @@ Future<void> showAppActions(
             onTap: () => Navigator.pop(context, 'favorite'),
           ),
           ListTile(
-            leading: const Icon(Icons.edit_rounded, color: AppColors.purple),
+            leading: Icon(Icons.edit_rounded, color: AppColors.purple),
             title: const Text('Renomear'),
             onTap: () => Navigator.pop(context, 'rename'),
           ),
@@ -469,10 +469,7 @@ Future<void> showAppActions(
             onTap: () => Navigator.pop(context, 'hide'),
           ),
           ListTile(
-            leading: const Icon(
-              Icons.info_outline_rounded,
-              color: AppColors.muted,
-            ),
+            leading: Icon(Icons.info_outline_rounded, color: AppColors.muted),
             title: const Text('Informações do app'),
             onTap: () => Navigator.pop(context, 'info'),
           ),

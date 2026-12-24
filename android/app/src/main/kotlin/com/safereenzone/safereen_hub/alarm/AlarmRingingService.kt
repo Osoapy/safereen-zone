@@ -13,8 +13,11 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -36,6 +39,7 @@ class AlarmRingingService : Service() {
     private var vibrator: Vibrator? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var focusRequest: AudioFocusRequest? = null
+    private val handler = Handler(Looper.getMainLooper())
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -43,36 +47,25 @@ class AlarmRingingService : Service() {
         when (intent?.action) {
             ACTION_DISMISS -> stopRinging()
             ACTION_SNOOZE -> {
-                current?.let { ringing ->
-                    val minutes = intent.getIntExtra(EXTRA_SNOOZE_MINUTES, DEFAULT_SNOOZE_MINUTES)
-                    AlarmScheduler.schedule(
-                        this,
-                        StoredAlarm(
-                            id = snoozeId(ringing.first),
-                            title = ringing.second,
-                            triggerAt = System.currentTimeMillis() + minutes * 60_000L,
-                            weekly = false,
-                        ),
-                    )
-                }
+                current?.let { AlarmScheduler.schedule(this, it.snoozed()) }
                 stopRinging()
             }
             ACTION_RING -> {
-                val id = intent.getIntExtra(AlarmReceiver.EXTRA_ID, 0)
-                val title = intent.getStringExtra(AlarmReceiver.EXTRA_TITLE) ?: "Alarme"
-                startRinging(id, title)
+                val alarm = StoredAlarm.from(intent) ?: StoredAlarm(0, "Alarme", 0, false)
+                // Outro alarme por cima não serve para escapar do desafio.
+                startRinging(alarm.copy(challenge = alarm.challenge || current?.challenge == true))
             }
             else -> if (current == null) stopSelf()
         }
         return START_NOT_STICKY
     }
 
-    private fun startRinging(id: Int, title: String) {
-        current = id to title
+    private fun startRinging(alarm: StoredAlarm) {
+        current = alarm
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
-            buildNotification(id, title),
+            buildNotification(alarm),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
             } else {
@@ -80,22 +73,49 @@ class AlarmRingingService : Service() {
             },
         )
         acquireWakeLock()
-        if (player == null) startSound()
-        if (vibrator == null) startVibration()
-        AlarmBus.ringing(id, title)
+        if (player == null) {
+            startSound()
+            if (alarm.gradual && player != null) startRamp() else startVibration()
+        } else if (!alarm.gradual) {
+            // Um alarme normal começou enquanto o volume do outro ainda subia.
+            finishRamp()
+        }
+        AlarmBus.ringing(alarm.id, alarm.title)
         // Com o celular desbloqueado o Android mostra só um aviso no topo.
         // Abrimos a tela do alarme direto quando é permitido: app visível ou
         // permissão "Sobrepor a outros apps" concedida.
         if (AlarmBus.appVisible || canOverlay(this)) {
             try {
-                startActivity(AlarmActivity.intent(this, id, title))
+                startActivity(AlarmActivity.intent(this, alarm))
             } catch (_: Exception) {
             }
         }
     }
 
+    /** O volume sobe em 30 s; a vibração só entra no fim. */
+    private fun startRamp() {
+        val start = SystemClock.elapsedRealtime()
+        val step = object : Runnable {
+            override fun run() {
+                val part = (SystemClock.elapsedRealtime() - start) / RAMP_MS.toFloat()
+                if (part >= 1f) return finishRamp()
+                val volume = rampVolume(part)
+                player?.runCatching { setVolume(volume, volume) }
+                handler.postDelayed(this, 250)
+            }
+        }
+        step.run()
+    }
+
+    private fun finishRamp() {
+        handler.removeCallbacksAndMessages(null)
+        player?.runCatching { setVolume(1f, 1f) }
+        if (vibrator == null) startVibration()
+    }
+
     private fun stopRinging() {
         current = null
+        handler.removeCallbacksAndMessages(null)
         player?.runCatching { stop(); release() }
         player = null
         vibrator?.cancel()
@@ -192,18 +212,19 @@ class AlarmRingingService : Service() {
         }
     }
 
-    private fun buildNotification(id: Int, title: String): Notification {
+    private fun buildNotification(alarm: StoredAlarm): Notification {
         ensureChannel(this)
         val fullScreen = PendingIntent.getActivity(
             this,
-            id,
-            AlarmActivity.intent(this, id, title),
+            alarm.id,
+            AlarmActivity.intent(this, alarm),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val dismiss = serviceIntent(ACTION_DISMISS, 1)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_alarm)
             .setColor(0xFFFA7B32.toInt())
-            .setContentTitle(title)
+            .setContentTitle(alarm.title)
             .setContentText("Toque para abrir o alarme")
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -213,17 +234,19 @@ class AlarmRingingService : Service() {
             .setSilent(true) // o som vem do serviço, no stream de alarme
             .setFullScreenIntent(fullScreen, true)
             .setContentIntent(fullScreen)
-            .setDeleteIntent(serviceIntent(ACTION_DISMISS, 1))
-            .addAction(0, "Adiar 10 min", serviceIntent(ACTION_SNOOZE, 2))
-            .addAction(0, "Dispensar", serviceIntent(ACTION_DISMISS, 3))
-            .build()
+            // Com desafio, arrastar a notificação só faz ela voltar.
+            .setDeleteIntent(if (alarm.challenge) serviceIntent(ACTION_RING, 3, alarm) else dismiss)
+        if (alarm.snoozeMinutes > 0) {
+            builder.addAction(0, "Adiar ${alarm.snoozeMinutes} min", serviceIntent(ACTION_SNOOZE, 2))
+        }
+        return builder.addAction(0, "Dispensar", if (alarm.challenge) fullScreen else dismiss).build()
     }
 
-    private fun serviceIntent(action: String, requestCode: Int): PendingIntent =
+    private fun serviceIntent(action: String, requestCode: Int, alarm: StoredAlarm? = null): PendingIntent =
         PendingIntent.getService(
             this,
             requestCode,
-            Intent(this, AlarmRingingService::class.java).setAction(action),
+            Intent(this, AlarmRingingService::class.java).setAction(action).also { alarm?.putIn(it) },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
@@ -232,15 +255,17 @@ class AlarmRingingService : Service() {
         const val ACTION_DISMISS = "com.safereenzone.safereen_hub.ALARM_DISMISS"
         const val ACTION_SNOOZE = "com.safereenzone.safereen_hub.ALARM_SNOOZE"
         const val ACTION_SHOW_ALARM = "com.safereenzone.safereen_hub.ALARM_SHOW"
-        const val EXTRA_SNOOZE_MINUTES = "snooze_minutes"
         const val CHANNEL_ID = "safereen_alarm_ringing_v3"
         private const val NOTIFICATION_ID = 7_331
-        private const val DEFAULT_SNOOZE_MINUTES = 10
+        private const val RAMP_MS = 30_000L
         private const val WAKE_LOCK_TIMEOUT_MS = 60 * 60 * 1000L
 
-        /** Alarme tocando agora (id, título), ou null. */
+        /** O ouvido percebe volume em escala logarítmica: começa bem baixo. */
+        fun rampVolume(part: Float): Float = 0.03f + 0.97f * part * part
+
+        /** Alarme tocando agora, ou null. */
         @Volatile
-        var current: Pair<Int, String>? = null
+        var current: StoredAlarm? = null
             private set
 
         /** Ids de soneca são negativos para não colidir com os alarmes do Firestore. */
@@ -285,18 +310,8 @@ class AlarmRingingService : Service() {
             )
         }
 
-        fun snooze(context: Context, minutes: Int) {
-            current?.let { (id, title) ->
-                AlarmScheduler.schedule(
-                    context,
-                    StoredAlarm(
-                        id = snoozeId(id),
-                        title = title,
-                        triggerAt = System.currentTimeMillis() + minutes * 60_000L,
-                        weekly = false,
-                    ),
-                )
-            }
+        fun snooze(context: Context) {
+            current?.let { AlarmScheduler.schedule(context, it.snoozed()) }
             dismiss(context)
         }
     }

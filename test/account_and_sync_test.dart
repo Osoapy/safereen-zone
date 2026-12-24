@@ -21,7 +21,10 @@ void main() {
       }
     }
     final covered = {
-      'users', 'rpg', 'campaigns', // raízes, tratadas em AccountData.delete
+      'users',
+      'rpg',
+      'campaigns',
+      'sharedNotes', // raízes, tratadas em AccountData.delete
       ...AccountData.collections,
       ...AccountData.children.values.expand((names) => names),
     };

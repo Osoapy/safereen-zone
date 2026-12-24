@@ -176,7 +176,7 @@ class _AuthPageState extends State<AuthPage> {
                           _isSignUp
                               ? 'Uma conta para todas as suas futuras automações.'
                               : 'Entre para continuar de onde parou.',
-                          style: const TextStyle(color: AppColors.muted),
+                          style: TextStyle(color: AppColors.muted),
                         ),
                         const SizedBox(height: 28),
                         if (_isSignUp) ...[
@@ -284,7 +284,7 @@ class _AuthPageState extends State<AuthPage> {
                         FilledButton(
                           onPressed: _loading ? null : _submit,
                           style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.ink,
+                            backgroundColor: AppColors.inkSurface,
                             padding: const EdgeInsets.symmetric(vertical: 17),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(18),

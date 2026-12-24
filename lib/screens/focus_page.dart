@@ -10,15 +10,18 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../services/alarm_service.dart';
 import '../theme/app_colors.dart';
+import '../widgets/motion.dart';
 import '../services/day_key.dart';
-import '../services/offline_write.dart';
+import '../services/focus_timer.dart';
+import '../widgets/week_bars.dart';
 
-enum _Phase { focus, rest }
-
-/// Timer Pomodoro. O estado fica estático para continuar contando se você
-/// sair da tela, e uma notificação avisa no fim mesmo com o app fechado.
+/// Timer Pomodoro. O estado fica gravado no aparelho (FocusTimer) e uma
+/// notificação avisa no fim mesmo com o app fechado.
 class FocusPage extends StatefulWidget {
-  const FocusPage({super.key});
+  const FocusPage({super.key, this.account});
+
+  /// Documento users/{uid}; só muda nos testes.
+  final DocumentReference<Map<String, dynamic>>? account;
 
   @override
   State<FocusPage> createState() => _FocusPageState();
@@ -28,38 +31,31 @@ class _FocusPageState extends State<FocusPage> {
   static const _notificationId = 0x7ffffffe;
   static const _presets = [(focus: 25, rest: 5), (focus: 50, rest: 10)];
 
-  static int _preset = 0;
-  static _Phase _phase = _Phase.focus;
-  static DateTime? _endsAt; // rodando
-  static Duration? _pausedLeft; // pausado
-
   Timer? _ticker;
-  late final _focusDocs = FirebaseFirestore.instance
-      .collection('users')
-      .doc(FirebaseAuth.instance.currentUser!.uid)
-      .collection('focus');
+  late final _account =
+      widget.account ??
+      FirebaseFirestore.instance
+          .collection('users')
+          .doc(FirebaseAuth.instance.currentUser!.uid);
+  late FocusState _state = FocusTimer.read(_account.id);
 
-  Duration get _phaseLength => Duration(
-    minutes: _phase == _Phase.focus
-        ? _presets[_preset].focus
-        : _presets[_preset].rest,
-  );
-
-  Duration get _left {
-    if (_endsAt != null) {
-      final left = _endsAt!.difference(DateTime.now());
-      return left.isNegative ? Duration.zero : left;
-    }
-    return _pausedLeft ?? _phaseLength;
-  }
-
-  bool get _running => _endsAt != null;
+  late final List<DateTime> _days = () {
+    final now = DateTime.now();
+    return [
+      for (var back = 6; back >= 0; back--)
+        DateTime(now.year, now.month, now.day - back),
+    ];
+  }();
+  late final _week = _account
+      .collection('focus')
+      .where(FieldPath.documentId, isGreaterThanOrEqualTo: dayKey(_days.first))
+      .snapshots();
 
   @override
   void initState() {
     super.initState();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
-    _tick();
+    _settle(alert: false);
   }
 
   @override
@@ -69,64 +65,89 @@ class _FocusPageState extends State<FocusPage> {
   }
 
   void _tick() {
-    if (_running && _left == Duration.zero) {
-      _finishPhase();
-    } else if (mounted) {
+    if (_state.finished(DateTime.now())) {
+      _settle(alert: true);
+    } else if (_state.running && mounted) {
       setState(() {});
     }
   }
 
-  Future<void> _finishPhase() async {
-    final finished = _phase;
-    final minutes = _phaseLength.inMinutes;
-    setState(() {
-      _endsAt = null;
-      _pausedLeft = null;
-      _phase = finished == _Phase.focus ? _Phase.rest : _Phase.focus;
-    });
-    HapticFeedback.heavyImpact();
-    SystemSound.play(SystemSoundType.alert);
-    if (finished == _Phase.focus) {
-      try {
-        await _focusDocs.doc(dayKey(DateTime.now())).set({
-          'sessions': FieldValue.increment(1),
-          'minutes': FieldValue.increment(minutes),
-        }, SetOptions(merge: true)).orQueued();
-      } catch (_) {}
+  /// Conta a sessão que terminou, com a tela aberta ou não.
+  Future<void> _settle({required bool alert}) async {
+    try {
+      final settling = FocusTimer.settle(_account);
+      _state = FocusTimer.read(_account.id);
+      final finished = await settling;
+      if (finished != null && alert) {
+        HapticFeedback.heavyImpact();
+        SystemSound.play(SystemSoundType.alert);
+      }
+    } catch (error) {
+      debugPrint('Falha ao contar a sessão de foco: $error');
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _change(FocusState next) async {
+    setState(() => _state = next);
+    await FocusTimer.save(next);
+    if (next.running) {
+      await _scheduleNotification(next.endsAt!);
+    } else {
+      await _cancelNotification();
     }
   }
 
-  Future<void> _start() async {
-    final left = _left;
-    setState(() {
-      _endsAt = DateTime.now().add(left);
-      _pausedLeft = null;
-    });
-    await _scheduleNotification(_endsAt!);
-  }
-
-  Future<void> _pause() async {
-    setState(() {
-      _pausedLeft = _left;
-      _endsAt = null;
-    });
-    await _cancelNotification();
-  }
-
-  Future<void> _reset() async {
-    setState(() {
-      _endsAt = null;
-      _pausedLeft = null;
-    });
-    await _cancelNotification();
-  }
-
-  void _switchPhase(_Phase phase) {
-    if (_running) return;
-    setState(() {
-      _phase = phase;
-      _pausedLeft = null;
-    });
+  Future<void> _customize() async {
+    var focus = _state.focusMinutes;
+    var rest = _state.restMinutes;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Duração'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Foco: $focus min'),
+              Slider(
+                value: focus.toDouble(),
+                min: 1,
+                max: 180,
+                divisions: 179,
+                label: '$focus',
+                onChanged: (value) =>
+                    setDialogState(() => focus = value.round()),
+              ),
+              Text('Pausa: $rest min'),
+              Slider(
+                value: rest.toDouble(),
+                min: 1,
+                max: 60,
+                divisions: 59,
+                label: '$rest',
+                onChanged: (value) =>
+                    setDialogState(() => rest = value.round()),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Usar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true && !_state.running) {
+      await _change(_state.withLengths(focus, rest));
+    }
   }
 
   Future<void> _scheduleNotification(DateTime at) async {
@@ -135,8 +156,10 @@ class _FocusPageState extends State<FocusPage> {
       await AlarmService.initialize();
       await AlarmService.notifications.zonedSchedule(
         id: _notificationId,
-        title: _phase == _Phase.focus ? 'Foco concluído' : 'Pausa encerrada',
-        body: _phase == _Phase.focus
+        title: _state.phase == FocusPhase.focus
+            ? 'Foco concluído'
+            : 'Pausa encerrada',
+        body: _state.phase == FocusPhase.focus
             ? 'Hora de uma pausa.'
             : 'Hora de voltar ao foco.',
         scheduledDate: tz.TZDateTime.from(at, tz.local),
@@ -168,9 +191,12 @@ class _FocusPageState extends State<FocusPage> {
 
   @override
   Widget build(BuildContext context) {
-    final left = _left;
-    final progress = 1 - left.inMilliseconds / _phaseLength.inMilliseconds;
-    final color = _phase == _Phase.focus ? AppColors.orange : AppColors.green;
+    final now = DateTime.now();
+    final left = _state.left(now);
+    final progress = 1 - left.inMilliseconds / _state.length.inMilliseconds;
+    final color = _state.phase == FocusPhase.focus
+        ? AppColors.orange
+        : AppColors.green;
     final minutes = left.inMinutes.toString().padLeft(2, '0');
     final seconds = (left.inSeconds % 60).toString().padLeft(2, '0');
     return Scaffold(
@@ -184,23 +210,23 @@ class _FocusPageState extends State<FocusPage> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(22, 8, 22, 32),
             children: [
-              SegmentedButton<_Phase>(
+              SegmentedButton<FocusPhase>(
                 segments: const [
                   ButtonSegment(
-                    value: _Phase.focus,
+                    value: FocusPhase.focus,
                     label: Text('Foco'),
                     icon: Icon(Icons.psychology_rounded),
                   ),
                   ButtonSegment(
-                    value: _Phase.rest,
+                    value: FocusPhase.rest,
                     label: Text('Pausa'),
                     icon: Icon(Icons.local_cafe_rounded),
                   ),
                 ],
-                selected: {_phase},
-                onSelectionChanged: _running
+                selected: {_state.phase},
+                onSelectionChanged: _state.running
                     ? null
-                    : (value) => _switchPhase(value.first),
+                    : (value) => _change(_state.switchTo(value.first)),
               ),
               const SizedBox(height: 28),
               Center(
@@ -209,12 +235,25 @@ class _FocusPageState extends State<FocusPage> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      CircularProgressIndicator(
-                        value: progress.clamp(0, 1),
-                        strokeWidth: 12,
-                        color: color,
-                        backgroundColor: AppColors.sand,
-                        strokeCap: StrokeCap.round,
+                      TweenAnimationBuilder<Color?>(
+                        tween: ColorTween(end: color),
+                        duration: Motion.slow,
+                        builder: (context, color, _) =>
+                            TweenAnimationBuilder<double>(
+                              tween: Tween(
+                                end: progress.clamp(0, 1).toDouble(),
+                              ),
+                              duration: const Duration(milliseconds: 450),
+                              curve: Curves.easeOutCubic,
+                              builder: (context, value, _) =>
+                                  CircularProgressIndicator(
+                                    value: value,
+                                    strokeWidth: 12,
+                                    color: color,
+                                    backgroundColor: AppColors.sand,
+                                    strokeCap: StrokeCap.round,
+                                  ),
+                            ),
                       ),
                       Center(
                         child: Column(
@@ -229,7 +268,9 @@ class _FocusPageState extends State<FocusPage> {
                               ),
                             ),
                             Text(
-                              _phase == _Phase.focus ? 'foco' : 'pausa',
+                              _state.phase == FocusPhase.focus
+                                  ? 'foco'
+                                  : 'pausa',
                               style: TextStyle(color: color, fontSize: 18),
                             ),
                           ],
@@ -244,7 +285,7 @@ class _FocusPageState extends State<FocusPage> {
                 children: [
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: _reset,
+                      onPressed: () => _change(_state.reset()),
                       icon: const Icon(Icons.restart_alt_rounded),
                       label: const Text('Zerar'),
                     ),
@@ -258,13 +299,17 @@ class _FocusPageState extends State<FocusPage> {
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 16),
                       ),
-                      onPressed: _running ? _pause : _start,
-                      icon: Icon(
-                        _running
+                      onPressed: () => _change(
+                        _state.running
+                            ? _state.pause(DateTime.now())
+                            : _state.start(DateTime.now()),
+                      ),
+                      icon: SwapIcon(
+                        _state.running
                             ? Icons.pause_rounded
                             : Icons.play_arrow_rounded,
                       ),
-                      label: Text(_running ? 'Pausar' : 'Começar'),
+                      label: Text(_state.running ? 'Pausar' : 'Começar'),
                     ),
                   ),
                 ],
@@ -278,60 +323,94 @@ class _FocusPageState extends State<FocusPage> {
               Wrap(
                 spacing: 8,
                 children: [
-                  for (var index = 0; index < _presets.length; index++)
+                  for (final preset in _presets)
                     ChoiceChip(
                       label: Text(
-                        '${_presets[index].focus} min foco · '
-                        '${_presets[index].rest} min pausa',
+                        '${preset.focus} min foco · ${preset.rest} min pausa',
                       ),
-                      selected: _preset == index,
-                      onSelected: _running
+                      selected: _isPreset(preset),
+                      onSelected: _state.running
                           ? null
-                          : (_) => setState(() {
-                              _preset = index;
-                              _pausedLeft = null;
-                            }),
+                          : (_) => _change(
+                              _state.withLengths(preset.focus, preset.rest),
+                            ),
                     ),
+                  ChoiceChip(
+                    avatar: const Icon(Icons.tune_rounded, size: 18),
+                    label: Text(
+                      _presets.any(_isPreset)
+                          ? 'Outra'
+                          : '${_state.focusMinutes} min foco · '
+                                '${_state.restMinutes} min pausa',
+                    ),
+                    selected: !_presets.any(_isPreset),
+                    onSelected: _state.running ? null : (_) => _customize(),
+                  ),
                 ],
               ),
               const SizedBox(height: 22),
-              StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                stream: _focusDocs.doc(dayKey(DateTime.now())).snapshots(),
-                builder: (context, snapshot) {
-                  final data = snapshot.data?.data();
-                  final sessions = (data?['sessions'] as num?)?.toInt() ?? 0;
-                  final total = (data?['minutes'] as num?)?.toInt() ?? 0;
-                  return Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: AppColors.softCream,
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border.all(color: AppColors.sand),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.emoji_events_rounded,
-                          color: AppColors.yellow,
-                          size: 32,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            sessions == 0
-                                ? 'Nenhuma sessão hoje ainda.'
-                                : 'Hoje: $sessions ${sessions == 1 ? 'sessão' : 'sessões'} · $total min de foco',
-                            style: const TextStyle(fontSize: 16),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
+              StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                stream: _week,
+                builder: (context, snapshot) => _summary(snapshot.data),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  bool _isPreset(({int focus, int rest}) preset) =>
+      preset.focus == _state.focusMinutes && preset.rest == _state.restMinutes;
+
+  Widget _summary(QuerySnapshot<Map<String, dynamic>>? week) {
+    final byDay = {
+      for (final doc in week?.docs ?? const []) doc.id: doc.data(),
+    };
+    int read(DateTime day, String field) =>
+        (byDay[dayKey(day)]?[field] as num?)?.toInt() ?? 0;
+    final sessions = read(_days.last, 'sessions');
+    final today = read(_days.last, 'minutes');
+    final minutes = [for (final day in _days) read(day, 'minutes')];
+    final total = minutes.fold(0, (a, b) => a + b);
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.softCream,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: AppColors.sand),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.emoji_events_rounded,
+                color: AppColors.yellow,
+                size: 32,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  sessions == 0
+                      ? 'Nenhuma sessão hoje ainda.'
+                      : 'Hoje: $sessions ${sessions == 1 ? 'sessão' : 'sessões'} · $today min de foco',
+                  style: const TextStyle(fontSize: 16),
+                ),
+              ),
+            ],
+          ),
+          if (total > 0) ...[
+            const SizedBox(height: 16),
+            Text(
+              'Minutos de foco nos últimos 7 dias',
+              style: TextStyle(color: AppColors.muted, fontSize: 13),
+            ),
+            const SizedBox(height: 6),
+            WeekBars(days: _days, minutes: minutes),
+          ],
+        ],
       ),
     );
   }

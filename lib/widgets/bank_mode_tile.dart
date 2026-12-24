@@ -59,7 +59,7 @@ class _BankModeTileState extends State<BankModeTile>
       child: Column(
         children: [
           SwitchListTile(
-            secondary: const Icon(
+            secondary: Icon(
               Icons.account_balance_rounded,
               color: AppColors.purple,
             ),
@@ -73,7 +73,7 @@ class _BankModeTileState extends State<BankModeTile>
             onChanged: _toggle,
           ),
           CheckboxListTile(
-            secondary: const Icon(
+            secondary: Icon(
               Icons.notifications_rounded,
               color: AppColors.purple,
             ),

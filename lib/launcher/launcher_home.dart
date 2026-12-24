@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../app.dart';
+import '../services/local_store.dart';
+import '../theme/app_motion.dart';
+import '../theme/app_theme.dart';
 import 'launcher_bridge.dart';
 import 'launcher_clock_picker.dart';
 import 'launcher_favorites.dart';
@@ -18,12 +20,14 @@ class LauncherApp extends StatelessWidget {
   const LauncherApp({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'Safereen Launcher',
-    debugShowCheckedModeBanner: false,
-    color: Colors.transparent,
-    theme: safereenTheme(),
-    home: const LauncherHome(),
+  Widget build(BuildContext context) => ThemedApp(
+    builder: (context, theme) => MaterialApp(
+      title: 'Safereen Launcher',
+      debugShowCheckedModeBanner: false,
+      color: Colors.transparent,
+      theme: theme,
+      home: const LauncherHome(),
+    ),
   );
 }
 
@@ -85,6 +89,8 @@ class _LauncherHomeState extends State<LauncherHome>
       _now = DateTime.now();
       _scheduleTick();
       _refreshInfo();
+      // A opção pode ter mudado no app, que roda separado do launcher.
+      LocalStore.load().then((_) => AppMotion.load());
       setState(() {});
     } else if (state == AppLifecycleState.paused) {
       _tick?.cancel();
@@ -322,6 +328,21 @@ class _LauncherHomeState extends State<LauncherHome>
     final overlay = lightText
         ? SystemUiOverlayStyle.light
         : SystemUiOverlayStyle.dark;
+    // Montadas aqui, e não a cada quadro da gaveta: a animação só move e
+    // esmaece o que já está desenhado.
+    final home = RepaintBoundary(child: _home(height));
+    final drawer = RepaintBoundary(
+      child: LauncherDrawer(
+        config: _config,
+        apps: _apps,
+        search: _search,
+        searchFocus: _searchFocus,
+        onClose: _closeDrawer,
+        onLaunch: _launch,
+        onAppMenu: (app) =>
+            showAppActions(context, app: app, config: _config, update: _update),
+      ),
+    );
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlay.copyWith(
@@ -360,37 +381,24 @@ class _LauncherHomeState extends State<LauncherHome>
                       alpha: t * _config.drawerDim,
                     ),
                   ),
-                  if (t < 1)
-                    Opacity(
+                  Offstage(
+                    offstage: t >= 1,
+                    child: Opacity(
                       opacity: (1 - t * 1.6).clamp(0, 1),
                       child: Transform.translate(
                         offset: Offset(0, -t * 60),
-                        child: _home(height),
+                        child: home,
                       ),
                     ),
+                  ),
                   // Sempre na árvore: o teclado pode abrir junto com a animação.
-                  RepaintBoundary(
-                    child: IgnorePointer(
-                      ignoring: t < .98,
-                      child: Opacity(
-                        opacity: t.clamp(0, 1),
-                        child: Transform.translate(
-                          offset: Offset(0, (1 - t) * height * .2),
-                          child: LauncherDrawer(
-                            config: _config,
-                            apps: _apps,
-                            search: _search,
-                            searchFocus: _searchFocus,
-                            onClose: _closeDrawer,
-                            onLaunch: _launch,
-                            onAppMenu: (app) => showAppActions(
-                              context,
-                              app: app,
-                              config: _config,
-                              update: _update,
-                            ),
-                          ),
-                        ),
+                  IgnorePointer(
+                    ignoring: t < .98,
+                    child: Opacity(
+                      opacity: t.clamp(0, 1),
+                      child: Transform.translate(
+                        offset: Offset(0, (1 - t) * height * .2),
+                        child: drawer,
                       ),
                     ),
                   ),

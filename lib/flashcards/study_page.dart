@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../theme/app_colors.dart';
 import 'flashcard_repository.dart';
 import 'srs.dart';
+import '../widgets/motion.dart';
 import '../widgets/notice.dart';
 
 /// Sessão de estudo: lê a frente, digita o que acha, a carta vira e você
@@ -24,7 +25,20 @@ class _StudyPageState extends State<StudyPage> {
   final _repo = FlashcardRepository();
   final _answer = TextEditingController();
   final _focus = FocusNode();
-  late final List<Flashcard> _queue = [...widget.cards];
+  // No estudo invertido, só a frente e o verso trocam; o agendamento é o mesmo.
+  late final List<Flashcard> _queue = [
+    for (final card in widget.cards)
+      if (widget.deck.reversed)
+        Flashcard(
+          id: card.id,
+          deckId: card.deckId,
+          front: prettyAnswer(card.back),
+          back: card.front,
+          schedule: card.schedule,
+        )
+      else
+        card,
+  ];
   final _initialIds = <String>{};
 
   /// Estado atualizado de cada carta durante a sessão.
@@ -106,7 +120,11 @@ class _StudyPageState extends State<StudyPage> {
       _saving = false;
       _turn++;
     });
-    if (_queue.isNotEmpty) _focus.requestFocus();
+    if (_queue.isNotEmpty) {
+      _focus.requestFocus();
+    } else {
+      HapticFeedback.mediumImpact();
+    }
   }
 
   void _insert(String symbol) {
@@ -137,63 +155,88 @@ class _StudyPageState extends State<StudyPage> {
         title: Text(widget.deck.name),
         backgroundColor: Colors.transparent,
       ),
-      body: card == null
-          ? _finished()
-          : Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(22, 4, 22, 32),
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(99),
-                            child: LinearProgressIndicator(
+      body: FadeSwitch(
+        state: card == null,
+        child: card == null
+            ? _finished()
+            : Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(22, 4, 22, 32),
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SmoothProgress(
                               value: total == 0 ? 0 : done / total,
-                              minHeight: 8,
                               color: AppColors.purple,
-                              backgroundColor: AppColors.sand,
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Text(
-                          '${_queue.length} restantes',
-                          style: const TextStyle(color: AppColors.muted),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-                    _FlipCard(
-                      key: ValueKey(_turn),
-                      revealed: _revealed,
-                      front: _face(
-                        label: _schedule.isNew ? 'NOVA' : 'REVISÃO',
-                        text: card.front,
-                        color: AppColors.softCream,
-                        textColor: AppColors.ink,
+                          const SizedBox(width: 12),
+                          Text(
+                            '${_queue.length} restantes',
+                            style: TextStyle(color: AppColors.muted),
+                          ),
+                        ],
                       ),
-                      back: _face(
-                        label: _correct || _overridden ? 'ACERTOU' : 'RESPOSTA',
-                        text: prettyAnswer(card.back),
-                        color: _correct || _overridden
-                            ? AppColors.green
-                            : AppColors.purple,
-                        textColor: Colors.white,
-                        subtitle: card.front,
+                      const SizedBox(height: 18),
+                      // A carta respondida sai pela esquerda e a próxima entra
+                      // pela direita.
+                      AnimatedSwitcher(
+                        duration: Motion.slow,
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        transitionBuilder: (child, animation) => FadeTransition(
+                          opacity: animation,
+                          child: SlideTransition(
+                            position: Tween(
+                              begin: Offset(
+                                child.key == ValueKey(_turn) ? .35 : -.35,
+                                0,
+                              ),
+                              end: Offset.zero,
+                            ).animate(animation),
+                            child: child,
+                          ),
+                        ),
+                        child: _FlipCard(
+                          key: ValueKey(_turn),
+                          revealed: _revealed,
+                          front: _face(
+                            label: _schedule.isNew ? 'NOVA' : 'REVISÃO',
+                            text: card.front,
+                            color: AppColors.softCream,
+                            textColor: AppColors.ink,
+                          ),
+                          back: _face(
+                            label: _correct || _overridden
+                                ? 'ACERTOU'
+                                : 'RESPOSTA',
+                            text: prettyAnswer(card.back),
+                            color: _correct || _overridden
+                                ? AppColors.green
+                                : AppColors.violet,
+                            textColor: Colors.white,
+                            subtitle: card.front,
+                          ),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 18),
-                    if (!_revealed)
-                      ..._answerInput(card)
-                    else
-                      ..._gradeButtons(),
-                  ],
+                      const SizedBox(height: 18),
+                      Appear(
+                        key: ValueKey((_turn, _revealed, _overridden)),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: _revealed
+                              ? _gradeButtons()
+                              : _answerInput(card),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
+      ),
     );
   }
 
@@ -305,7 +348,7 @@ class _StudyPageState extends State<StudyPage> {
       const SizedBox(height: 14),
       FilledButton.icon(
         style: FilledButton.styleFrom(
-          backgroundColor: AppColors.purple,
+          backgroundColor: AppColors.violet,
           foregroundColor: Colors.white,
           padding: const EdgeInsets.symmetric(vertical: 16),
         ),
@@ -381,7 +424,7 @@ class _StudyPageState extends State<StudyPage> {
         children: [
           for (final (grade, color) in [
             (Grade.hard, AppColors.orange),
-            (Grade.good, AppColors.purple),
+            (Grade.good, AppColors.violet),
             (Grade.easy, AppColors.green),
           ])
             Expanded(
@@ -417,34 +460,44 @@ class _StudyPageState extends State<StudyPage> {
     ];
   }
 
-  Widget _finished() => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(
-            Icons.emoji_events_rounded,
-            size: 72,
-            color: AppColors.yellow,
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'Flashcards de hoje concluídos!',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '$_right acertos · $_wrong erros',
-            style: const TextStyle(color: AppColors.muted, fontSize: 16),
-          ),
-          const SizedBox(height: 20),
-          FilledButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Voltar'),
-          ),
-        ],
+  Widget _finished() => Celebration(
+    atStart: true,
+    child: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: .3, end: 1),
+              duration: const Duration(milliseconds: 700),
+              curve: Curves.elasticOut,
+              builder: (context, scale, child) =>
+                  Transform.scale(scale: scale, child: child),
+              child: const Icon(
+                Icons.emoji_events_rounded,
+                size: 72,
+                color: AppColors.yellow,
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Flashcards de hoje concluídos!',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '$_right acertos · $_wrong erros',
+              style: TextStyle(color: AppColors.muted, fontSize: 16),
+            ),
+            const SizedBox(height: 20),
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Voltar'),
+            ),
+          ],
+        ),
       ),
     ),
   );

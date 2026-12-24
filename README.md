@@ -1,8 +1,8 @@
 # Safereen Zone
 
 App Flutter de organização pessoal. Inclui uma lista de tarefas reordenável,
-contadores, diário com registros sincronizados por usuário no Cloud Firestore e
-um jogo de Sudoku com níveis de dificuldade.
+contadores, notas, diário com registros sincronizados por usuário no Cloud
+Firestore e um jogo de Sudoku com níveis de dificuldade.
 
 Na lista de tarefas, arraste o número à esquerda de uma tarefa para mudar sua
 posição. A numeração acompanha automaticamente a nova ordem.
@@ -17,11 +17,37 @@ vermelho com contador e um número trava quando todos estão no lugar certo.
 As tarefas podem ter **lembrete** (uma vez ou em dias da semana), que toca com
 o som de notificação padrão do aparelho.
 
+As tarefas aceitam **subtarefas**, e as concluídas ficam numa seção à parte. Os
+contadores têm **passo**, **meta** e histórico por dia. Excluir algo em qualquer
+lista mostra **Desfazer**.
+
+**Notas** (no estilo do Google Keep): texto com formatação, listas com caixas,
+cores e fundos, marcadores, fixar, arquivar, lixeira de 7 dias, lembretes,
+imagens, desenhos, gravações e busca. "Compartilhar" de outro app cria uma nota.
+Segure uma nota e arraste para reordenar (vira **Minha ordem**).
+
+**Colaboradores**: em Notas, abra a nota › menu › **Colaboradores** e convide
+pelo e-mail da conta Safereen Zone. A pessoa aceita em Notas, já logada e com o
+e-mail confirmado, e todos editam juntos. O conteúdo mora em `sharedNotes`; cor,
+marcadores, lembrete e ordem são de cada um. Precisa das regras de
+`firestore.rules` publicadas.
+
+**Diário**: busca, calendário de humor, "neste dia" de anos anteriores e
+bloqueio pela digital ou senha do celular.
+
+A tela inicial mostra o resumo de **Hoje** e busca em tudo. O **tema escuro**
+fica em Configurações e a cópia dos dados (JSON ou CSV) em **Conta > Exportar
+meus dados**.
+
+**Widgets** do Android: Tarefas, Contadores e Notas. O que é tocado neles
+aparece na hora e vai para a conta quando o app é aberto.
+
 **Flashcards**: crie decks, leia a frente, digite o que acha e a carta vira.
 Usa repetição espaçada (SM-2, a base do Anki): depois de acertar você diz se
 foi Difícil, Bom ou Fácil, e isso decide em quantos dias a carta volta
 (sempre "Bom": 1 → 6 → 15 → 38 → 95 dias); errar faz ela voltar na hora e
-amanhã. São no máximo 20 cartas por deck por dia. Capitais do Brasil e Capitais
+amanhã. O limite diário (20 cartas por padrão) muda por deck, dá para estudar ao
+contrário (do verso para a frente) e importar listas ou CSV. Capitais do Brasil e Capitais
 do mundo já vêm prontos; Morse e Tabela periódica ficam em **Adicionar deck
 pronto**. Segure um deck para apagá-lo (os prontos voltam por ali) e arraste
 para mudar a ordem. Um aviso diário lembra quando há cartas
@@ -29,9 +55,9 @@ pendentes, cada vez mais frequente e chamativo se você ignorar (intensidade no
 sino da tela: Desligado, Leve, Normal ou Insistente).
 
 Apps extras: **Timer** (timers salvos, em qualquer
-ordem, que tocam o alarme no zero), **Foco**
-(timer Pomodoro com notificação no fim) e **Gastos** (despesas por categoria e
-total do mês). Todos podem ser escondidos em Configurações.
+ordem, que tocam o alarme no zero) e **Foco** (timer Pomodoro com durações
+livres, notificação no fim e gráfico da semana). Todos podem ser escondidos em
+Configurações.
 
 O app também permite agendar alarmes locais no Android. O som é escolhido em
 **Alarmes > Som do alarme** (qualquer arquivo de áudio do celular, copiado para
@@ -44,7 +70,7 @@ alarme que repete, dá para pular só a próxima vez ou desligar todas. Ele é a
 serviço em primeiro plano pelo **stream de alarme** (`USAGE_ALARM`): só o volume
 de alarme controla o som, e ele toca no modo silencioso/vibrar, com o volume de
 mídia zerado e no Não Perturbe em "somente alarmes". Para quando você dispensa
-(ou adia 10 min) na tela cheia ou na notificação. A lista mostra primeiro o que
+(ou adia, pelo tempo escolhido) na tela cheia ou na notificação. A lista mostra primeiro o que
 toca antes; os que já passaram ficam no fim.
 
 ### Testar o alarme
@@ -55,6 +81,9 @@ toca antes; os que já passaram ficam no fim.
 3. O alarme deve tocar, vibrar e abrir a tela cheia sobre a tela de bloqueio.
 4. No Android 14+, se a tela cheia não abrir, toque em **Permitir tela cheia**
    na tela de Alarmes.
+
+Cada alarme pode ter **volume gradual**, tempo de **soneca** próprio e **contas
+para desligar**.
 
 **Alarme próximo**: 2 horas antes de tocar aparece uma notificação no celular
 (sem som, também na tela de bloqueio) com contagem regressiva e o botão **Desativar** (pula só esta vez: alarme
@@ -157,6 +186,15 @@ colada em Teclado › GIFs. Para já vir no APK e valer para todos, copie
 secret de mesmo nome (releases do GitHub). Dá para extrair a chave de um APK
 público: use uma só para isso.
 
+**Área de transferência**: o botão de colar abre os últimos textos copiados, que
+ficam só no celular por 1 dia (dá para fixar). Senhas marcadas pelos apps, ou
+que parecem senha, não entram.
+
+**Ditado**: o microfone usa o reconhecedor de voz do celular. No Android 13+ o
+teclado pede o texto já pontuado; se vier sem pontuação, `DictationText.kt` põe
+vírgula, ponto e interrogação por regras simples. Também dá para falar
+"vírgula", "ponto final", "interrogação", "nova linha" e "novo parágrafo".
+
 **Corretor**: corrige ao apertar espaço (acentos, letras trocadas, tecla
 vizinha) e sugere palavras acima das teclas. Apagar logo depois desfaz. Gírias e
 abreviações (pqp, wtf, rt, dd, prc, pprt, fdp, mn, vc, tmj…) não são corrigidas;
@@ -170,6 +208,19 @@ Os dicionários (`android/app/src/main/assets/keyboard`) são gerados por
 com filtros, sob a licença
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Testes:
 `cd android; ./gradlew app:testDebugUnitTest`.
+
+### Chamadas (filtro de golpes)
+
+Card **Chamadas** (Android 10+). Ao ligar, o Android pede para escolher o
+Safereen Zone como app de identificação de chamadas e spam. Recusa (ou só
+silencia) números ocultos, de origem falsa segundo a operadora, com começos
+como 0303, do exterior ou, se você quiser, todos fora dos contatos. Dá para
+bloquear e liberar números, também pela lista das últimas chamadas.
+
+O app não pede acesso aos contatos: por isso o Android nem manda para o filtro
+as chamadas de quem está neles. Não há consulta a listas de golpistas na
+internet. As regras ficam na conta e o histórico só no celular. As decisões
+estão em `CallRules.kt`.
 
 ### Gestos no Xiaomi / Redmi / POCO
 
@@ -347,30 +398,12 @@ O arquivo real `firebase.json` está ignorado pelo Git.
 
 Copie o conteúdo de [`firestore.rules`](firestore.rules) em **Firebase Console >
 Firestore Database > Regras** e publique. Elas mantêm cada usuário restrito aos
-próprios dados e liberam a coleção `rpg/` **somente** para a conta mestre do
-módulo de RPG — mesmo que alguém altere o app, o servidor recusa.
+próprios dados. A regra de `rpg/` protege os dados antigos do
+Grimório, que saiu do app.
 
 As fotos de perfil são compactadas e armazenadas no documento privado do
 usuário no Firestore. Isso evita exigir o plano Blaze, atualmente obrigatório
 para usar o Firebase Storage.
-
-## Módulo de RPG (Grimório)
-
-Aparece na tela inicial **apenas** quando a conta logada é a conta mestre
-(`RpgAccess.masterEmail` em `lib/rpg/rpg_models.dart`, repetido em
-`firestore.rules`). Para qualquer outra conta não há card, menu nem rota.
-
-- Campanhas com categorias livres (nome + ícone); cada campanha nasce com NPCs,
-  Locais, Cidades, Facções e Itens.
-- Fichas com nome, idade, descrição, retrato (galeria ou câmera) e gravação da
-  voz do personagem (gravar, ouvir, regravar, apagar).
-- Busca por nome dentro da campanha (ignora acentos).
-
-Tudo fica no Firestore em `rpg/{uid}/...` (com cache offline), então trocar de
-celular não perde nada. Como o Firebase Storage exige plano pago, imagens e
-áudios vão como texto base64 no próprio Firestore: a imagem é comprimida para
-JPEG de até 800 px (qualidade 60) e a voz é limitada a 2 minutos (AAC mono
-32 kbps). Pode ser escondido em **Configurações > Apps visíveis**.
 
 ## Getting Started
 

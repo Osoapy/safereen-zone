@@ -155,10 +155,10 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
         backgroundColor: Colors.transparent,
         actions: [
           if (!widget.insideLauncher && (_status?.enabled ?? false))
-            IconButton(
+            const IconButton(
               tooltip: 'Abrir o launcher',
               onPressed: LauncherBridge.openLauncher,
-              icon: const Icon(Icons.home_rounded),
+              icon: Icon(Icons.home_rounded),
             ),
         ],
       ),
@@ -265,7 +265,7 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
       const _Title('Gestos do Safereen'),
       _Card(
         children: [
-          const Text(
+          Text(
             'Gestos de navegação feitos pelo próprio Safereen, sem root: '
             'deslize rápido de baixo para cima para ir ao início, deslize mais '
             'devagar para ver os apps abertos e deslize de uma borda lateral '
@@ -363,7 +363,7 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
                 : 'O Android exige uma permissão que só pode ser dada pelo '
                       'computador (ADB) ou com root. Depois disso, este botão '
                       'mantém os gestos ligados.',
-            style: const TextStyle(color: AppColors.muted),
+            style: TextStyle(color: AppColors.muted),
           ),
           if (status.hyperOs) ...[
             const SizedBox(height: 12),
@@ -401,7 +401,7 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
               'Ou rode só este comando, que liga os gestos direto:',
             ),
             const SizedBox(height: 8),
-            _Command(text: direct),
+            const _Command(text: direct),
           ],
           const SizedBox(height: 8),
           TextButton.icon(
@@ -489,8 +489,8 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
         ],
       ),
       if (!status.suPresent && root == null)
-        const Padding(
-          padding: EdgeInsets.only(top: 6),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
           child: Text(
             'Este celular não tem root. Sem ele, mantenha os 3 botões ou use '
             'a tela inicial da Xiaomi.',
@@ -533,7 +533,7 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
       ],
     ),
     const SizedBox(height: 6),
-    const Text(
+    Text(
       'Os estilos mantêm seus favoritos, nomes, apps ocultos e gestos.',
       style: TextStyle(color: AppColors.muted),
     ),
@@ -751,7 +751,7 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
       onChanged: (v) => _set((c) => c.hideStatusBar = v),
     ),
     const SizedBox(height: 6),
-    const Text(
+    Text(
       'Papel de parede do sistema: escolha uma imagem para cada tela.',
       style: TextStyle(color: AppColors.muted),
     ),
@@ -778,7 +778,7 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
       ],
     ),
     const SizedBox(height: 6),
-    const Text(
+    Text(
       'O relógio e os atalhos da tela de bloqueio são do sistema (MIUI/HyperOS) '
       'e não podem ser trocados por nenhum launcher; o que muda por tela é o '
       'papel de parede.',
@@ -959,7 +959,7 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
 
   List<Widget> _gestureSection(LauncherConfig c) => [
     const _Title('Gestos'),
-    const Text(
+    Text(
       'Deslizar para cima sempre abre a gaveta. Segurar o dedo na tela '
       'abre estas configurações.',
       style: TextStyle(color: AppColors.muted),
@@ -1003,7 +1003,7 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
         },
       ),
     if (c.doubleTap == 'lock' && !(_status?.lockService ?? false))
-      _Tile(
+      const _Tile(
         icon: Icons.accessibility_new_rounded,
         iconColor: AppColors.orange,
         title: 'Ativar o bloqueio por toque duplo',
@@ -1096,7 +1096,7 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
     return [
       const _Title('Apps ocultos'),
       if (hidden.isEmpty)
-        const Text(
+        Text(
           'Nenhum. Segure um app na gaveta › Ocultar da gaveta.',
           style: TextStyle(color: AppColors.muted),
         ),
@@ -1265,9 +1265,9 @@ class _FavoritesPageState extends State<_FavoritesPage> {
       label: const Text('Adicionar'),
     ),
     body: c.favorites.isEmpty
-        ? const Center(
+        ? Center(
             child: Padding(
-              padding: EdgeInsets.all(32),
+              padding: const EdgeInsets.all(32),
               child: Text(
                 'Nenhum favorito ainda.\nToque em Adicionar ou segure um app na gaveta.',
                 textAlign: TextAlign.center,
@@ -1359,7 +1359,7 @@ class _Title extends StatelessWidget {
     padding: const EdgeInsets.only(top: 24, bottom: 8),
     child: Text(
       text,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 18,
         fontWeight: FontWeight.w700,
         color: AppColors.ink,
@@ -1412,7 +1412,7 @@ class _SwitchTile extends StatelessWidget {
       child: SwitchListTile(
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: AppColors.sand),
+          side: BorderSide(color: AppColors.sand),
         ),
         secondary: Icon(icon, color: AppColors.purple),
         title: Text(title),
@@ -1430,13 +1430,13 @@ class _Tile extends StatelessWidget {
     required this.onTap,
     this.icon,
     this.leading,
-    this.iconColor = AppColors.purple,
+    this.iconColor,
     this.subtitle,
   });
 
   final IconData? icon;
   final Widget? leading;
-  final Color iconColor;
+  final Color? iconColor;
   final String title;
   final String? subtitle;
   final VoidCallback onTap;
@@ -1451,9 +1451,9 @@ class _Tile extends StatelessWidget {
       child: ListTile(
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: AppColors.sand),
+          side: BorderSide(color: AppColors.sand),
         ),
-        leading: leading ?? Icon(icon, color: iconColor),
+        leading: leading ?? Icon(icon, color: iconColor ?? AppColors.purple),
         title: Text(title),
         subtitle: subtitle == null ? null : Text(subtitle!),
         trailing: const Icon(Icons.chevron_right_rounded),
@@ -1482,7 +1482,7 @@ class _Choice extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: const TextStyle(color: AppColors.muted)),
+        Text(title, style: TextStyle(color: AppColors.muted)),
         const SizedBox(height: 6),
         Wrap(
           spacing: 8,
@@ -1528,7 +1528,7 @@ class _SliderTile extends StatelessWidget {
       children: [
         Expanded(
           flex: 2,
-          child: Text(title, style: const TextStyle(color: AppColors.muted)),
+          child: Text(title, style: TextStyle(color: AppColors.muted)),
         ),
         Expanded(
           flex: 3,
@@ -1571,7 +1571,7 @@ class _ColorRow extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: const TextStyle(color: AppColors.muted)),
+        Text(title, style: TextStyle(color: AppColors.muted)),
         const SizedBox(height: 8),
         Wrap(
           spacing: 10,
@@ -1622,7 +1622,7 @@ class _CommandState extends State<_Command> {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: AppColors.ink,
+    color: AppColors.inkSurface,
     borderRadius: BorderRadius.circular(14),
     child: InkWell(
       borderRadius: BorderRadius.circular(14),

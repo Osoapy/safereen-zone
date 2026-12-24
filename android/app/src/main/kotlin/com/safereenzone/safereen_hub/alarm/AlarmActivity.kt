@@ -35,6 +35,9 @@ class AlarmActivity : Activity(), AlarmBus.Listener {
     private lateinit var timeView: TextView
     private lateinit var dateView: TextView
     private lateinit var titleView: TextView
+    private lateinit var icon: View
+    private lateinit var controls: LinearLayout
+    private lateinit var alarm: StoredAlarm
     private var pulse: ObjectAnimator? = null
 
     private val clock = object : Runnable {
@@ -76,9 +79,7 @@ class AlarmActivity : Activity(), AlarmBus.Listener {
     }
 
     private fun handleIntent(intent: Intent) {
-        val title = intent.getStringExtra(AlarmReceiver.EXTRA_TITLE)
-            ?: AlarmRingingService.current?.second ?: "Alarme"
-        titleView.text = title
+        show(AlarmRingingService.current ?: StoredAlarm.from(intent) ?: return finish())
         if (intent.getBooleanExtra(AlarmReceiver.EXTRA_FALLBACK, false) &&
             AlarmRingingService.current == null
         ) {
@@ -87,10 +88,10 @@ class AlarmActivity : Activity(), AlarmBus.Listener {
             try {
                 ContextCompat.startForegroundService(
                     this,
-                    Intent(this, AlarmRingingService::class.java)
-                        .setAction(AlarmRingingService.ACTION_RING)
-                        .putExtra(AlarmReceiver.EXTRA_ID, intent.getIntExtra(AlarmReceiver.EXTRA_ID, 0))
-                        .putExtra(AlarmReceiver.EXTRA_TITLE, title),
+                    alarm.putIn(
+                        Intent(this, AlarmRingingService::class.java)
+                            .setAction(AlarmRingingService.ACTION_RING),
+                    ),
                 )
                 AlarmFallback.cancel(this)
             } catch (_: IllegalStateException) {
@@ -116,12 +117,93 @@ class AlarmActivity : Activity(), AlarmBus.Listener {
     }
 
     override fun onRinging(id: Int, title: String) {
-        runOnUiThread { titleView.text = title }
+        runOnUiThread { AlarmRingingService.current?.let(::show) }
     }
 
     override fun onStopped() {
         runOnUiThread { finish() }
     }
+
+    private fun show(next: StoredAlarm) {
+        // A conta em andamento continua se a mesma tela for chamada de novo.
+        if (this::alarm.isInitialized && alarm == next) return
+        alarm = next
+        titleView.text = next.title
+        showButtons()
+    }
+
+    private fun showButtons() {
+        icon.visibility = View.VISIBLE
+        controls.removeAllViews()
+        controls.addView(
+            pill("Dispensar", filled = true) { if (alarm.challenge) showChallenge(0) else dismiss() },
+            fullWidth(),
+        )
+        if (alarm.snoozeMinutes > 0) {
+            controls.addView(
+                pill("Adiar ${alarm.snoozeMinutes} minutos", filled = false) { snooze() },
+                fullWidth().apply { topMargin = dp(14f).toInt() },
+            )
+        }
+    }
+
+    /** Contas para desligar, com teclado próprio (funciona na tela bloqueada). */
+    private fun showChallenge(solved: Int) {
+        if (solved >= CHALLENGE_COUNT) return dismiss()
+        icon.visibility = View.GONE
+        controls.removeAllViews()
+        val question = AlarmChallenge.next()
+        var typed = ""
+        controls.addView(
+            text(16f, Color.argb(180, 255, 255, 255)).apply {
+                text = "Conta ${solved + 1} de $CHALLENGE_COUNT para desligar"
+            },
+            fullWidth(),
+        )
+        val sum = text(38f, Color.WHITE, bold = true)
+        fun refresh() {
+            sum.text = "${question.text} = ${typed.ifEmpty { "?" }}"
+        }
+        refresh()
+        controls.addView(sum, fullWidth())
+        for (row in listOf("123", "456", "789", "⌫0✓")) {
+            val line = LinearLayout(this)
+            for (key in row) {
+                line.addView(
+                    pill(key.toString(), filled = key == '✓') {
+                        when (key) {
+                            '⌫' -> typed = typed.dropLast(1)
+                            '✓' -> if (typed.toIntOrNull() == question.answer) {
+                                return@pill showChallenge(solved + 1)
+                            } else {
+                                typed = ""
+                            }
+                            else -> if (typed.length < 4) typed += key
+                        }
+                        refresh()
+                    }.apply {
+                        val vertical = dp(12f).toInt()
+                        setPadding(0, vertical, 0, vertical)
+                        contentDescription = when (key) {
+                            '⌫' -> "Apagar"
+                            '✓' -> "Confirmar"
+                            else -> null
+                        }
+                    },
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        val gap = dp(5f).toInt()
+                        setMargins(gap, gap, gap, gap)
+                    },
+                )
+            }
+            controls.addView(line, fullWidth())
+        }
+    }
+
+    private fun fullWidth() = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT,
+        LinearLayout.LayoutParams.WRAP_CONTENT,
+    )
 
     private fun dismiss() {
         AlarmRingingService.dismiss(this)
@@ -130,7 +212,7 @@ class AlarmActivity : Activity(), AlarmBus.Listener {
     }
 
     private fun snooze() {
-        AlarmRingingService.snooze(this, 10)
+        AlarmRingingService.snooze(this)
         finish()
     }
 
@@ -186,7 +268,7 @@ class AlarmActivity : Activity(), AlarmBus.Listener {
         root.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f))
 
         val size = dp(116f).toInt()
-        val icon = ImageView(this).apply {
+        icon = ImageView(this).apply {
             setImageResource(R.drawable.ic_stat_alarm)
             setColorFilter(Color.WHITE)
             val pad = dp(26f).toInt()
@@ -215,25 +297,17 @@ class AlarmActivity : Activity(), AlarmBus.Listener {
         root.addView(titleView)
         root.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f))
 
-        val full = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-        )
-        root.addView(pill("Dispensar", filled = true) { dismiss() }, full)
-        root.addView(
-            pill("Adiar 10 minutos", filled = false) { snooze() },
-            LinearLayout.LayoutParams(full).apply { topMargin = dp(14f).toInt() },
-        )
+        controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(controls, fullWidth())
         return root
     }
 
     companion object {
         private const val ORANGE = 0xFFFA7B32.toInt()
+        private const val CHALLENGE_COUNT = 2
 
-        fun intent(context: Context, id: Int, title: String, fallback: Boolean = false): Intent =
-            Intent(context, AlarmActivity::class.java)
-                .putExtra(AlarmReceiver.EXTRA_ID, id)
-                .putExtra(AlarmReceiver.EXTRA_TITLE, title)
+        fun intent(context: Context, alarm: StoredAlarm, fallback: Boolean = false): Intent =
+            alarm.putIn(Intent(context, AlarmActivity::class.java))
                 .putExtra(AlarmReceiver.EXTRA_FALLBACK, fallback)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }

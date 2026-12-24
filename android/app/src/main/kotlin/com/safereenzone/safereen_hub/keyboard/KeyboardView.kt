@@ -37,6 +37,9 @@ enum class KeyIcon(data: String) {
     EMOJI("M11.99,2C6.47,2 2,6.48 2,12s4.47,10 9.99,10C17.52,22 22,17.52 22,12S17.52,2 11.99,2zM12,20c-4.42,0 -8,-3.58 -8,-8s3.58,-8 8,-8 8,3.58 8,8 -3.58,8 -8,8zM15.5,11c0.83,0 1.5,-0.67 1.5,-1.5S16.33,8 15.5,8 14,8.67 14,9.5s0.67,1.5 1.5,1.5zM8.5,11c0.83,0 1.5,-0.67 1.5,-1.5S9.33,8 8.5,8 7,8.67 7,9.5 7.67,11 8.5,11zM12,17.5c2.33,0 4.31,-1.46 5.11,-3.5L6.89,14c0.8,2.04 2.78,3.5 5.11,3.5z"),
     GIF("M11.5,9H13v6h-1.5zM9,9H6c-0.6,0 -1,0.5 -1,1v4c0,0.5 0.4,1 1,1h3c0.6,0 1,-0.5 1,-1v-2H8.5v1.5h-2v-3H10V10C10,9.5 9.6,9 9,9zM19,10.5V9h-4.5v6H16v-2h2v-1.5h-2v-1z"),
     PASTE("M19,2h-4.18C14.4,0.84 13.3,0 12,0c-1.3,0 -2.4,0.84 -2.82,2L5,2c-1.1,0 -2,0.9 -2,2v16c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2L21,4c0,-1.1 -0.9,-2 -2,-2zM12,2c0.55,0 1,0.45 1,1s-0.45,1 -1,1 -1,-0.45 -1,-1 0.45,-1 1,-1zM19,20L5,20L5,4h2v3h10L17,4h2v16z"),
+    MIC("M12,14c1.66,0 3,-1.34 3,-3V5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6C9,12.66 10.34,14 12,14zM17,11c0,2.76 -2.24,5 -5,5s-5,-2.24 -5,-5H5c0,3.53 2.61,6.43 6,6.92V21h2v-3.08c3.39,-0.49 6,-3.39 6,-6.92H17z"),
+    PIN("M16,9V4l1,0c0.55,0 1,-0.45 1,-1s-0.45,-1 -1,-1H7C6.45,2 6,2.45 6,3s0.45,1 1,1l1,0v5c0,1.66 -1.34,3 -3,3v2h5.97v7l1,1l1,-1v-7H19v-2C17.34,12 16,10.66 16,9z"),
+    CLOSE("M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z"),
     HIDE("M16.59,8.59L12,13.17 7.41,8.59 6,10l6,6 6,-6z"),
     SPACE("M18,9v4H6V9H4v6h16V9z"),
     SETTINGS("M19.14,12.94c0.04,-0.3 0.06,-0.61 0.06,-0.94c0,-0.32 -0.02,-0.64 -0.07,-0.94l2.03,-1.58c0.18,-0.14 0.23,-0.41 0.12,-0.61l-1.92,-3.32c-0.12,-0.22 -0.37,-0.29 -0.59,-0.22l-2.39,0.96c-0.5,-0.38 -1.03,-0.7 -1.62,-0.94L14.4,2.81c-0.04,-0.24 -0.24,-0.41 -0.48,-0.41h-3.84c-0.24,0 -0.43,0.17 -0.47,0.41L9.25,5.35C8.66,5.59 8.12,5.92 7.63,6.29L5.24,5.33c-0.22,-0.08 -0.47,0 -0.59,0.22L2.74,8.87C2.62,9.08 2.66,9.34 2.86,9.48l2.03,1.58C4.84,11.36 4.8,11.69 4.8,12s0.02,0.64 0.07,0.94l-2.03,1.58c-0.18,0.14 -0.23,0.41 -0.12,0.61l1.92,3.32c0.12,0.22 0.37,0.29 0.59,0.22l2.39,-0.96c0.5,0.38 1.03,0.7 1.62,0.94l0.36,2.54c0.05,0.24 0.24,0.41 0.48,0.41h3.84c0.24,0 0.44,-0.17 0.47,-0.41l0.36,-2.54c0.59,-0.24 1.13,-0.56 1.62,-0.94l2.39,0.96c0.22,0.08 0.47,0 0.59,-0.22l1.92,-3.32c0.12,-0.22 0.07,-0.47 -0.12,-0.61L19.14,12.94zM12,15.6c-1.98,0 -3.6,-1.62 -3.6,-3.6s1.62,-3.6 3.6,-3.6s3.6,1.62 3.6,3.6S13.98,15.6 12,15.6z");
@@ -47,7 +50,7 @@ enum class KeyIcon(data: String) {
 }
 
 /** Tipo de tecla. */
-private enum class Kind { CHAR, SHIFT, DELETE, SPACE, ENTER, TO_SYMBOLS, TO_MORE, TO_LETTERS, HIDE, SETTINGS, EMOJI, GIF, PASTE, SUGGESTION }
+private enum class Kind { CHAR, SHIFT, DELETE, SPACE, ENTER, TO_SYMBOLS, TO_MORE, TO_LETTERS, HIDE, SETTINGS, EMOJI, GIF, PASTE, MIC, SUGGESTION }
 
 private class Key(
     val label: String,
@@ -79,6 +82,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         fun onEmoji()
         fun onGif()
         fun onPaste()
+        fun onMic()
         fun onSuggestion(word: String)
         fun onKeyFeedback(kind: KeyFeedback)
     }
@@ -194,7 +198,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
     private var rows: List<List<Key>> = emptyList()
     private val toolbar = listOf(
-        Key("", Kind.SETTINGS), Key("", Kind.GIF), Key("", Kind.PASTE), Key("", Kind.HIDE),
+        Key("", Kind.SETTINGS), Key("", Kind.GIF), Key("", Kind.PASTE), Key("", Kind.MIC),
+        Key("", Kind.HIDE),
     )
     private val topKeys
         get() = when {
@@ -394,6 +399,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 Kind.SETTINGS -> KeyIcon.SETTINGS
                 Kind.GIF -> KeyIcon.GIF
                 Kind.PASTE -> KeyIcon.PASTE
+                Kind.MIC -> KeyIcon.MIC
                 else -> KeyIcon.HIDE
             }
             drawIcon(canvas, icon, key.rect.centerX(), key.rect.centerY(), dp(if (icon == KeyIcon.GIF) 32f else 22f))
@@ -753,6 +759,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             Kind.EMOJI -> listener.onEmoji()
             Kind.GIF -> listener.onGif()
             Kind.PASTE -> listener.onPaste()
+            Kind.MIC -> listener.onMic()
             Kind.SUGGESTION -> listener.onSuggestion(key.text)
             Kind.DELETE -> Unit // já apagou no toque
         }

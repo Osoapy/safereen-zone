@@ -9,11 +9,13 @@ import 'package:firebase_core/firebase_core.dart';
 
 import '../games/sudoku_generator.dart';
 import '../theme/app_colors.dart';
+import '../widgets/motion.dart';
 
 /// Estado de uma partida. Fica guardado por dificuldade enquanto o app estiver
 /// aberto, então alternar entre os níveis não reinicia o jogo.
 /// Cor dos números que você digita.
-const _userColor = Color(0xFF2563EB);
+Color get _userColor =>
+    AppColors.dark ? const Color(0xFF8AB4F8) : const Color(0xFF2563EB);
 
 class _SudokuGame {
   _SudokuGame(this.puzzle)
@@ -105,10 +107,15 @@ class _SudokuPageState extends State<SudokuPage> {
         .catchError((_) {});
   }
 
+  /// Muda a cada vitória, para soltar o confete.
+  int _celebrations = 0;
+
   void _countWin() {
     final game = _game;
     if (game.counted || game.revealed || !game.completed) return;
     game.counted = true;
+    _celebrations++;
+    HapticFeedback.heavyImpact();
     _wins[_difficulty.name] = (_wins[_difficulty.name] ?? 0) + 1;
     _winsDoc
         ?.set({
@@ -188,7 +195,7 @@ class _SudokuPageState extends State<SudokuPage> {
     }
     return _game.isFixed(row, column)
         ? AppColors.sand.withValues(alpha: .35)
-        : Colors.white;
+        : AppColors.softCream;
   }
 
   @override
@@ -228,10 +235,7 @@ class _SudokuPageState extends State<SudokuPage> {
                   Expanded(
                     child: Text(
                       '${game.puzzle.puzzle.expand((row) => row).where((value) => value != 0).length} números iniciais · uma solução',
-                      style: const TextStyle(
-                        color: AppColors.muted,
-                        fontSize: 13,
-                      ),
+                      style: TextStyle(color: AppColors.muted, fontSize: 13),
                     ),
                   ),
                   AnimatedContainer(
@@ -259,78 +263,92 @@ class _SudokuPageState extends State<SudokuPage> {
                 ],
               ),
               const SizedBox(height: 12),
-              AspectRatio(
-                aspectRatio: 1,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      GridView.builder(
-                        physics: const NeverScrollableScrollPhysics(),
-                        padding: EdgeInsets.zero,
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 9,
-                            ),
-                        itemCount: 81,
-                        itemBuilder: (context, index) {
-                          final row = index ~/ 9;
-                          final column = index % 9;
-                          final value = game.board[row][column];
-                          final fixed = game.isFixed(row, column);
-                          final wrong = game.isWrong(row, column);
-                          return GestureDetector(
-                            onTap: completed
-                                ? null
-                                : () => setState(() => _selectedCell = index),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 160),
-                              color: _cellColor(index),
-                              alignment: Alignment.center,
-                              child: value == 0
+              Celebration(
+                trigger: _celebrations,
+                child: AspectRatio(
+                  aspectRatio: 1,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        GridView.builder(
+                          // Outro jogo entra pronto, sem animar as 81 casas.
+                          key: ObjectKey(game),
+                          physics: const NeverScrollableScrollPhysics(),
+                          padding: EdgeInsets.zero,
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 9,
+                              ),
+                          itemCount: 81,
+                          itemBuilder: (context, index) {
+                            final row = index ~/ 9;
+                            final column = index % 9;
+                            final value = game.board[row][column];
+                            final fixed = game.isFixed(row, column);
+                            final wrong = game.isWrong(row, column);
+                            return GestureDetector(
+                              onTap: completed
                                   ? null
-                                  : FittedBox(
-                                      child: Text(
-                                        '$value',
-                                        style: TextStyle(
-                                          fontSize: 22,
-                                          fontWeight: fixed
-                                              ? FontWeight.w800
-                                              : FontWeight.w600,
-                                          color: wrong
-                                              ? Colors.red.shade700
-                                              : fixed
-                                              ? AppColors.ink
-                                              : _userColor,
-                                        ),
+                                  : () => setState(() => _selectedCell = index),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 160),
+                                color: _cellColor(index),
+                                alignment: Alignment.center,
+                                child: AnimatedSwitcher(
+                                  duration: Motion.fast,
+                                  transitionBuilder: (child, animation) =>
+                                      ScaleTransition(
+                                        scale: animation,
+                                        child: child,
                                       ),
-                                    ),
-                            ),
-                          );
-                        },
-                      ),
-                      IgnorePointer(
-                        child: CustomPaint(
-                          painter: SudokuGridPainter(
-                            devicePixelRatio: MediaQuery.devicePixelRatioOf(
-                              context,
+                                  child: value == 0
+                                      ? null
+                                      : FittedBox(
+                                          key: ValueKey(value),
+                                          child: Text(
+                                            '$value',
+                                            style: TextStyle(
+                                              fontSize: 22,
+                                              fontWeight: fixed
+                                                  ? FontWeight.w800
+                                                  : FontWeight.w600,
+                                              color: wrong
+                                                  ? Colors.red.shade700
+                                                  : fixed
+                                                  ? AppColors.ink
+                                                  : _userColor,
+                                            ),
+                                          ),
+                                        ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                        IgnorePointer(
+                          child: CustomPaint(
+                            painter: SudokuGridPainter(
+                              devicePixelRatio: MediaQuery.devicePixelRatioOf(
+                                context,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
               const SizedBox(height: 8),
-              const Wrap(
+              Wrap(
                 alignment: WrapAlignment.center,
                 spacing: 14,
                 children: [
                   _Legend(color: AppColors.ink, label: 'número dado'),
                   _Legend(color: _userColor, label: 'seu número'),
-                  _Legend(color: Colors.red, label: 'errado'),
+                  const _Legend(color: Colors.red, label: 'errado'),
                 ],
               ),
               const SizedBox(height: 14),
@@ -360,8 +378,9 @@ class _SudokuPageState extends State<SudokuPage> {
                 ],
               ),
               const SizedBox(height: 14),
-              if (completed)
-                Padding(
+              Collapsible(
+                open: completed,
+                child: Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Text(
                     game.revealed
@@ -376,6 +395,7 @@ class _SudokuPageState extends State<SudokuPage> {
                     textAlign: TextAlign.center,
                   ),
                 ),
+              ),
               Row(
                 children: [
                   Expanded(
@@ -427,7 +447,7 @@ class _NumberKey extends StatelessWidget {
         onPressed: enabled && !done ? onTap : null,
         style: FilledButton.styleFrom(
           padding: EdgeInsets.zero,
-          backgroundColor: AppColors.ink,
+          backgroundColor: AppColors.inkSurface,
           disabledBackgroundColor: done
               ? AppColors.green.withValues(alpha: .18)
               : null,
@@ -472,7 +492,7 @@ class _Legend extends StatelessWidget {
         style: TextStyle(color: color, fontWeight: FontWeight.w800),
       ),
       const SizedBox(width: 4),
-      Text(label, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+      Text(label, style: TextStyle(color: AppColors.muted, fontSize: 12)),
     ],
   );
 }
