@@ -7,6 +7,9 @@ um jogo de Sudoku com níveis de dificuldade.
 Na lista de tarefas, arraste o número à esquerda de uma tarefa para mudar sua
 posição. A numeração acompanha automaticamente a nova ordem.
 
+Nos contadores, o cadeado bloqueia: fica só o número, sem aumentar, diminuir nem
+apagar, até você desbloquear.
+
 No Sudoku, escolha entre fácil, intermediário e difícil. Cada tabuleiro gerado
 tem uma única solução; cada nível guarda a própria partida, os erros ficam em
 vermelho com contador e um número trava quando todos estão no lugar certo.
@@ -18,12 +21,15 @@ o som de notificação padrão do aparelho.
 Usa repetição espaçada (SM-2, a base do Anki): depois de acertar você diz se
 foi Difícil, Bom ou Fácil, e isso decide em quantos dias a carta volta
 (sempre "Bom": 1 → 6 → 15 → 38 → 95 dias); errar faz ela voltar na hora e
-amanhã. O deck de Morse já vem pronto e dá para adicionar Capitais do Brasil,
-Capitais do mundo e Tabela periódica. Um aviso diário lembra quando há cartas
+amanhã. São no máximo 20 cartas por deck por dia. Capitais do Brasil e Capitais
+do mundo já vêm prontos; Morse e Tabela periódica ficam em **Adicionar deck
+pronto**. Segure um deck para apagá-lo (os prontos voltam por ali) e arraste
+para mudar a ordem. Um aviso diário lembra quando há cartas
 pendentes, cada vez mais frequente e chamativo se você ignorar (intensidade no
 sino da tela: Desligado, Leve, Normal ou Insistente).
 
-Apps extras: **Timer** (timers salvos que tocam o alarme no zero), **Foco**
+Apps extras: **Timer** (timers salvos, em qualquer
+ordem, que tocam o alarme no zero), **Foco**
 (timer Pomodoro com notificação no fim) e **Gastos** (despesas por categoria e
 total do mês). Todos podem ser escondidos em Configurações.
 
@@ -38,7 +44,8 @@ alarme que repete, dá para pular só a próxima vez ou desligar todas. Ele é a
 serviço em primeiro plano pelo **stream de alarme** (`USAGE_ALARM`): só o volume
 de alarme controla o som, e ele toca no modo silencioso/vibrar, com o volume de
 mídia zerado e no Não Perturbe em "somente alarmes". Para quando você dispensa
-(ou adia 10 min) na tela cheia ou na notificação.
+(ou adia 10 min) na tela cheia ou na notificação. A lista mostra primeiro o que
+toca antes; os que já passaram ficam no fim.
 
 ### Testar o alarme
 
@@ -49,8 +56,8 @@ mídia zerado e no Não Perturbe em "somente alarmes". Para quando você dispens
 4. No Android 14+, se a tela cheia não abrir, toque em **Permitir tela cheia**
    na tela de Alarmes.
 
-**Alarme próximo**: 2 horas antes de tocar aparece uma notificação silenciosa
-com contagem regressiva e o botão **Desativar** (pula só esta vez: alarme
+**Alarme próximo**: 2 horas antes de tocar aparece uma notificação no celular
+(sem som, também na tela de bloqueio) com contagem regressiva e o botão **Desativar** (pula só esta vez: alarme
 único desliga, alarme que repete vai para a próxima). Dentro do app, uma faixa
 laranja "Alarme em X min" aparece na tela inicial e na tela de Alarmes, com o
 mesmo botão.
@@ -107,8 +114,8 @@ Com o Safereen como tela inicial padrão, o HyperOS troca os gestos pelos 3
 botões. Em Launcher › **Gestos do Safereen**, o próprio app faz os gestos com
 faixas invisíveis nas bordas (pelo serviço de acessibilidade):
 
-- Deslizar de baixo para cima: início.
-- Deslizar de baixo para cima e segurar: recentes.
+- Deslizar rápido de baixo para cima: início.
+- Deslizar mais devagar (ou segurar) de baixo para cima: apps abertos.
 - Deslizar de uma borda lateral para dentro: voltar.
 
 Para os 3 botões sumirem, dê uma vez pelo PC a permissão
@@ -136,6 +143,10 @@ Launcher › Banco. Sem a permissão `WRITE_SECURE_SETTINGS`, religar abre as
 configurações de acessibilidade. Se o banco ainda reclamar, tire também a
 permissão "Sobrepor a outros apps".
 
+O modo banco só aparece para quem usa os gestos do Safereen ou tem HyperOS. A
+notificação fixa é uma caixa de seleção (já marcada no HyperOS, desmarcada nos
+outros) e fica entre as primeiras; se for dispensada, volta.
+
 ### Teclado
 
 Card **Teclado** (segurar a vírgula ou a engrenagem do teclado também abre).
@@ -143,6 +154,20 @@ Português, inglês e espanhol, emojis, GIFs, acentos ao segurar, vibração e s
 Os GIFs vêm do GIPHY e precisam de uma chave grátis (developers.giphy.com),
 colada em Teclado › GIFs ou no secret opcional `GIPHY_API_KEY`, que vale para
 todos os usuários do APK.
+
+**Corretor**: corrige ao apertar espaço (acentos, letras trocadas, tecla
+vizinha) e sugere palavras acima das teclas. Apagar logo depois desfaz. Gírias e
+abreviações (pqp, wtf, rt, dd, prc, pprt, fdp, mn, vc, tmj…) não são corrigidas;
+a lista fica em `Slang`, no `Speller.kt`. Tocar na palavra digitada, acima das
+teclas, ensina o teclado. Em Teclado › **Sublinhado vermelho**, o corretor do
+Safereen substitui o do Android nos outros apps. Tudo roda no celular.
+
+Os dicionários (`android/app/src/main/assets/keyboard`) são gerados por
+`tool/keyboard_words.py` a partir do
+[FrequencyWords](https://github.com/hermitdave/FrequencyWords), de Hermit Dave,
+com filtros, sob a licença
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Testes:
+`cd android; ./gradlew app:testDebugUnitTest`.
 
 ### Gestos no Xiaomi / Redmi / POCO
 
@@ -181,7 +206,7 @@ Depois, no app: Launcher › **Gestos com este launcher**.
 
 Cada versão em **Releases** traz:
 
-- `safereen-zone-vX.Y.Z.apk`: Android (instala e se atualiza sozinho).
+- `safereen-zone-vX.Y.Z.apk`: Android de 64 bits (instala e se atualiza sozinho).
 - `safereen-zone-vX.Y.Z-windows.zip`: PC com Windows. Extraia a pasta e abra
   `safereen_zone.exe`. Se o Windows reclamar de DLL, instale o
   "Microsoft Visual C++ Redistributable" (x64). No PC não há atualização
@@ -196,6 +221,7 @@ O workflow `.github/workflows/tests.yml` roda tudo a cada push e pull request:
 - **Alarmes**: `tool/test_android.sh`, num emulador Android. Confere que os alarmes
   e o som sobrevivem à atualização, que sair da conta cancela tudo e que o alarme
   toca com som depois de reiniciar o celular, antes do primeiro desbloqueio.
+  Também confere os gestos da borda de baixo.
 
 Para rodar os alarmes no PC, ligue um emulador e use (no Git Bash):
 

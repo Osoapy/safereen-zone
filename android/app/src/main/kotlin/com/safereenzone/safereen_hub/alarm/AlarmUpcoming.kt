@@ -16,7 +16,7 @@ import java.util.Date
 
 /**
  * Aviso de "alarme próximo": 2 horas antes de tocar aparece uma notificação
- * silenciosa com contagem regressiva e o botão "Desativar", que pula só esta
+ * no topo da tela, sem som, com contagem regressiva e o botão "Desativar", que pula só esta
  * ocorrência (alarme único é desligado; semanal vai para a próxima semana).
  *
  * As ocorrências puladas ficam guardadas até o app passar a informação para a
@@ -24,7 +24,12 @@ import java.util.Date
  */
 object AlarmUpcoming {
     const val LEAD_MS = 2 * 60 * 60_000L
-    private const val CHANNEL_ID = "safereen_alarm_upcoming"
+    // O canal antigo era discreto demais: o HyperOS escondia o aviso junto das
+    // notificações silenciosas. A importância de um canal não muda depois de
+    // criado, por isso este é outro.
+    private const val CHANNEL_ID = "safereen_alarm_upcoming_v2"
+    private const val OLD_CHANNEL_ID = "safereen_alarm_upcoming"
+    private const val SHOWN = "safereen_alarm_shown"
     private const val SKIPS = "safereen_alarm_skips"
     private const val REQUEST_BASE = 0x2A000000
 
@@ -38,7 +43,11 @@ object AlarmUpcoming {
         if (alarm.triggerAt <= now) return
         val at = alarm.triggerAt - LEAD_MS
         if (at <= now) {
-            show(context, alarm)
+            // O app reagenda tudo ao abrir: não traz de volta o que o usuário
+            // já tirou da tela.
+            val dismissed = shown(context).getLong(alarm.id.toString(), 0L) == alarm.triggerAt &&
+                !isVisible(context, alarm.id)
+            if (!dismissed) show(context, alarm)
             return
         }
         cancelNotification(context, alarm.id)
@@ -55,7 +64,19 @@ object AlarmUpcoming {
         val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         manager.cancel(pending(context, id))
         cancelNotification(context, id)
+        shown(context).edit().remove(id.toString()).apply()
     }
+
+    /** O celular reiniciou e perdeu os avisos: podem aparecer de novo. */
+    fun forgetShown(context: Context) {
+        shown(context).edit().clear().apply()
+    }
+
+    private fun shown(context: Context) = AlarmStorage.prefs(context, SHOWN)
+
+    private fun isVisible(context: Context, id: Int): Boolean =
+        context.getSystemService(NotificationManager::class.java)
+            .activeNotifications.any { it.id == notificationId(id) }
 
     /** Disparo do aviso agendado por [plan]. */
     fun onDue(context: Context, id: Int) {
@@ -130,26 +151,29 @@ object AlarmUpcoming {
                 .putExtra(AlarmReceiver.EXTRA_ID, alarm.id),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        // Quem inicia um timer já está vendo a contagem: não salta na tela.
+        val timer = alarm.title.startsWith("Timer: ")
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_alarm)
             .setColor(0xFFFA7B32.toInt())
-            .setContentTitle("Alarme às $time")
+            .setContentTitle(if (timer) "Timer termina às $time" else "Alarme às $time")
             .setContentText(alarm.title)
             .setSubText("Próximo alarme")
             .setWhen(alarm.triggerAt)
             .setShowWhen(true)
             .setUsesChronometer(true)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
-            .setSilent(true)
+            .setSilent(timer)
             .setContentIntent(open)
             .addAction(R.drawable.ic_stat_alarm, "Desativar", skip)
             .setTimeoutAfter((alarm.triggerAt - System.currentTimeMillis()).coerceAtLeast(1_000L))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) builder.setChronometerCountDown(true)
         try {
             NotificationManagerCompat.from(context).notify(notificationId(alarm.id), builder.build())
+            shown(context).edit().putLong(alarm.id.toString(), alarm.triggerAt).apply()
         } catch (_: SecurityException) {
             // Sem permissão de notificação: o destaque dentro do app continua.
         }
@@ -174,11 +198,13 @@ object AlarmUpcoming {
         val manager = context.getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(CHANNEL_ID) != null) return
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Alarme próximo", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "Aviso silencioso 2 horas antes, com o botão Desativar."
+            NotificationChannel(CHANNEL_ID, "Alarme próximo", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Aviso sem som 2 horas antes, com o botão Desativar."
                 setSound(null, null)
                 enableVibration(false)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
             },
         )
+        manager.deleteNotificationChannel(OLD_CHANNEL_ID)
     }
 }

@@ -12,6 +12,8 @@ import '../services/user_preferences.dart';
 import '../theme/app_colors.dart';
 import '../services/offline_write.dart';
 import '../widgets/dispose_after_close.dart';
+import '../widgets/notice.dart';
+import '../services/list_order.dart';
 
 /// "1:05:00", "25:00", "0:30".
 String formatTimer(Duration value) {
@@ -28,17 +30,26 @@ String formatTimer(Duration value) {
 /// Timers salvos. Ao iniciar, agenda um alarme de verdade para o fim, então
 /// toca (com a tela de alarme) mesmo com o app fechado.
 class TimersPage extends StatefulWidget {
-  const TimersPage({super.key});
+  const TimersPage({super.key, this.account});
+
+  /// Documento users/{uid}; só muda nos testes.
+  final DocumentReference<Map<String, dynamic>>? account;
 
   @override
   State<TimersPage> createState() => _TimersPageState();
 }
 
 class _TimersPageState extends State<TimersPage> {
-  late final _timers = FirebaseFirestore.instance
-      .collection('users')
-      .doc(FirebaseAuth.instance.currentUser!.uid)
-      .collection('timers');
+  late final _timers =
+      (widget.account ??
+              FirebaseFirestore.instance
+                  .collection('users')
+                  .doc(FirebaseAuth.instance.currentUser!.uid))
+          .collection('timers');
+  late final _stream = _timers.orderBy('createdAt').snapshots();
+
+  /// Ordem recém-arrastada, enquanto ela é gravada.
+  List<String>? _order;
   Timer? _ticker;
 
   @override
@@ -56,9 +67,7 @@ class _TimersPageState extends State<TimersPage> {
   }
 
   void _message(String text) {
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-    }
+    if (mounted) showNotice(context, text);
   }
 
   Future<void> _edit([QueryDocumentSnapshot<Map<String, dynamic>>? doc]) async {
@@ -151,6 +160,24 @@ class _TimersPageState extends State<TimersPage> {
     } catch (error) {
       _message('Não foi possível salvar: $error');
     }
+  }
+
+  Future<void> _reorder(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+    int from,
+    int to,
+  ) async {
+    final moved = [...docs];
+    moved.insert(to, moved.removeAt(from));
+    final order = [for (final doc in moved) doc.id];
+    setState(() => _order = order);
+    try {
+      await saveOrder([for (final doc in moved) doc.reference]);
+    } catch (error) {
+      _message('Não foi possível salvar a ordem: $error');
+    }
+    // Se arrastou de novo nesse meio tempo, vale a ordem mais nova.
+    if (mounted && identical(_order, order)) setState(() => _order = null);
   }
 
   Duration _left(Map<String, dynamic> data) {
@@ -252,7 +279,7 @@ class _TimersPageState extends State<TimersPage> {
       label: const Text('Novo timer'),
     ),
     body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _timers.orderBy('createdAt').snapshots(),
+      stream: _stream,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return Center(child: Text('Erro: ${snapshot.error}'));
@@ -260,7 +287,12 @@ class _TimersPageState extends State<TimersPage> {
         if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
-        final docs = snapshot.data!.docs;
+        final docs = applyOrder(
+          snapshot.data!.docs,
+          id: (doc) => doc.id,
+          position: (doc) => doc.data()['position'] as num?,
+          override: _order,
+        );
         if (docs.isEmpty) {
           return const Center(
             child: Padding(
@@ -276,11 +308,18 @@ class _TimersPageState extends State<TimersPage> {
         return Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
-            child: ListView.separated(
+            child: ReorderableListView.builder(
+              buildDefaultDragHandles: false,
               padding: const EdgeInsets.fromLTRB(22, 8, 22, 110),
               itemCount: docs.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 12),
-              itemBuilder: (context, index) => _card(docs[index]),
+              onReorderItem: (from, to) => _reorder(docs, from, to),
+              proxyDecorator: (child, _, _) =>
+                  Material(type: MaterialType.transparency, child: child),
+              itemBuilder: (context, index) => Padding(
+                key: ValueKey(docs[index].id),
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _card(docs[index], index),
+              ),
             ),
           ),
         );
@@ -288,7 +327,7 @@ class _TimersPageState extends State<TimersPage> {
     ),
   );
 
-  Widget _card(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+  Widget _card(QueryDocumentSnapshot<Map<String, dynamic>> doc, int index) {
     final data = doc.data();
     final total = Duration(seconds: (data['seconds'] as num?)?.toInt() ?? 0);
     // Chegou a zero: o alarme já tocou; o timer volta a ser um timer normal,
@@ -304,7 +343,7 @@ class _TimersPageState extends State<TimersPage> {
         : 1 - left.inMilliseconds / total.inMilliseconds;
     final color = running ? AppColors.purple : AppColors.muted;
     return Container(
-      padding: const EdgeInsets.fromLTRB(18, 14, 10, 14),
+      padding: const EdgeInsets.fromLTRB(6, 14, 10, 14),
       decoration: BoxDecoration(
         color: AppColors.softCream,
         borderRadius: BorderRadius.circular(22),
@@ -319,6 +358,19 @@ class _TimersPageState extends State<TimersPage> {
         children: [
           Row(
             children: [
+              ReorderableDragStartListener(
+                index: index,
+                child: const Tooltip(
+                  message: 'Arraste para mudar a ordem',
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 8, vertical: 16),
+                    child: Icon(
+                      Icons.drag_indicator_rounded,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ),
+              ),
               Expanded(
                 child: InkWell(
                   onTap: running ? null : () => _edit(doc),

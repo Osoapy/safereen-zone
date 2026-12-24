@@ -1,5 +1,6 @@
 package com.safereenzone.safereen_hub
 
+import android.os.Looper
 import com.safereenzone.safereen_hub.alarm.AlarmBus
 import com.safereenzone.safereen_hub.alarm.AlarmChannel
 import com.safereenzone.safereen_hub.alarm.AlarmRingingService
@@ -37,7 +38,12 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         LockService.ensure(this)
-        BankMode.refresh(this)
+        // Só com a tela livre: o serviço da notificação tem poucos segundos para
+        // subir, e a abertura do app pode ocupar mais que isso.
+        Looper.myQueue().addIdleHandler {
+            BankMode.refresh(applicationContext)
+            false
+        }
         AlarmBus.appVisible = true
         // Abriu o app com um alarme tocando: mostra a tela do alarme.
         AlarmRingingService.current?.let { (id, title) ->

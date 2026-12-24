@@ -8,9 +8,14 @@ import '../theme/app_colors.dart';
 import '../services/user_preferences.dart';
 import '../services/offline_write.dart';
 import '../widgets/dispose_after_close.dart';
+import '../widgets/notice.dart';
 
 class CounterPage extends StatefulWidget {
-  const CounterPage({super.key});
+  const CounterPage({super.key, this.account});
+
+  /// Documento users/{uid}; só muda nos testes.
+  final DocumentReference<Map<String, dynamic>>? account;
+
   @override
   State<CounterPage> createState() => _CounterPageState();
 }
@@ -25,11 +30,14 @@ class _CounterPageState extends State<CounterPage> {
   @override
   void initState() {
     super.initState();
-    _counters = FirebaseFirestore.instance
-        .collection('users')
-        .doc(FirebaseAuth.instance.currentUser!.uid)
-        .collection('counters');
-    _settingsSubscription = UserPreferences.stream.listen((snapshot) {
+    final account =
+        widget.account ??
+        FirebaseFirestore.instance
+            .collection('users')
+            .doc(FirebaseAuth.instance.currentUser!.uid);
+    _counters = account.collection('counters');
+    final settings = account.collection('settings').doc('preferences');
+    _settingsSubscription = settings.snapshots().listen((snapshot) {
       final visible = UserPreferences.value(
         snapshot.data(),
         'showQuickCounter',
@@ -99,10 +107,19 @@ class _CounterPageState extends State<CounterPage> {
         'updatedAt': FieldValue.serverTimestamp(),
       }).orQueued();
     } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Não foi possível atualizar: $error')),
-      );
+      if (mounted) showNotice(context, 'Não foi possível atualizar: $error');
+    }
+  }
+
+  /// Bloqueado, o contador só mostra o número até ser desbloqueado.
+  Future<void> _setLocked(
+    DocumentReference<Map<String, dynamic>> ref,
+    bool locked,
+  ) async {
+    try {
+      await ref.update({'locked': locked}).orQueued();
+    } catch (error) {
+      if (mounted) showNotice(context, 'Não foi possível atualizar: $error');
     }
   }
 
@@ -197,51 +214,83 @@ class _CounterPageState extends State<CounterPage> {
   Widget _savedCounter(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data();
     final value = (data['value'] as num?)?.toInt() ?? 0;
+    final locked = data['locked'] == true;
+    final number = Text(
+      '$value',
+      textAlign: TextAlign.center,
+      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
+    );
     return Container(
-      padding: const EdgeInsets.fromLTRB(20, 18, 10, 18),
+      padding: const EdgeInsets.fromLTRB(20, 12, 10, 12),
       decoration: BoxDecoration(
         color: AppColors.softCream,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(color: AppColors.sand),
       ),
-      child: Row(
+      child: Column(
         children: [
-          Expanded(
-            child: Text(
-              data['name'] as String? ?? 'Sem nome',
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  data['name'] as String? ?? 'Sem nome',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (locked) ...[const SizedBox(width: 12), number],
+              IconButton(
+                tooltip: locked ? 'Desbloquear contador' : 'Bloquear contador',
+                color: locked ? AppColors.orange : AppColors.muted,
+                onPressed: () => _setLocked(doc.reference, !locked),
+                icon: Icon(
+                  locked ? Icons.lock_rounded : Icons.lock_open_rounded,
+                ),
+              ),
+              if (!locked)
+                IconButton(
+                  tooltip: 'Excluir contador',
+                  color: Colors.redAccent,
+                  onPressed: () async {
+                    if (await UserPreferences.confirmDelete(
+                      context,
+                      'contador',
+                    )) {
+                      await doc.reference.delete().orQueued();
+                    }
+                  },
+                  icon: const Icon(Icons.delete_outline_rounded),
+                ),
+            ],
+          ),
+          if (!locked)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton.filledTonal(
+                  tooltip: 'Diminuir',
+                  onPressed: value > 0
+                      ? () => _change(doc.reference, -1)
+                      : null,
+                  icon: const Icon(Icons.remove_rounded),
+                ),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minWidth: 84),
+                  child: number,
+                ),
+                IconButton.filled(
+                  tooltip: 'Aumentar',
+                  onPressed: () => _change(doc.reference, 1),
+                  style: IconButton.styleFrom(
+                    backgroundColor: AppColors.orange,
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: const Icon(Icons.add_rounded),
+                ),
+              ],
             ),
-          ),
-          IconButton.filledTonal(
-            onPressed: value > 0 ? () => _change(doc.reference, -1) : null,
-            icon: const Icon(Icons.remove_rounded),
-          ),
-          SizedBox(
-            width: 58,
-            child: Text(
-              '$value',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
-            ),
-          ),
-          IconButton.filled(
-            onPressed: () => _change(doc.reference, 1),
-            style: IconButton.styleFrom(
-              backgroundColor: AppColors.orange,
-              foregroundColor: Colors.white,
-            ),
-            icon: const Icon(Icons.add_rounded),
-          ),
-          IconButton(
-            tooltip: 'Excluir contador',
-            style: IconButton.styleFrom(foregroundColor: Colors.redAccent),
-            onPressed: () async {
-              if (await UserPreferences.confirmDelete(context, 'contador')) {
-                await doc.reference.delete().orQueued();
-              }
-            },
-            icon: const Icon(Icons.delete_outline_rounded),
-          ),
         ],
       ),
     );

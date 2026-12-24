@@ -253,10 +253,8 @@ final periodicTableDeck = PresetDeck(
   ],
 );
 
-/// Morse é criado sozinho; os outros ficam na lista "Adicionar deck pronto".
-final presetDecks = [
-  morseDeck,
-  brazilCapitalsDeck,
-  worldCapitalsDeck,
-  periodicTableDeck,
-];
+/// Criados sozinhos em toda conta.
+final defaultDecks = [brazilCapitalsDeck, worldCapitalsDeck];
+
+/// Tudo o que aparece em "Adicionar deck pronto".
+final presetDecks = [...defaultDecks, morseDeck, periodicTableDeck];

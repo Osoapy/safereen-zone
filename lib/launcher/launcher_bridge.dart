@@ -43,14 +43,17 @@ class LauncherStatus {
   /// Gestos próprios do Safereen (faixas nas bordas).
   bool get ownGestures => _data['ownGestures'] == true;
   bool get bankMode => _data['bankMode'] == true;
-  bool get bankNotification => _data['bankNotification'] != false;
-  bool get ownGesturesPill => _data['ownGesturesPill'] != false;
+  bool get bankNotification => _data['bankNotification'] == true;
 
   /// Os 3 botões do sistema estão escondidos.
   bool get buttonsHidden => _data['buttonsHidden'] == true;
 
   /// HyperOS (2/3) só libera os gestos para outro launcher com root.
   bool get hyperOs => (osVersion ?? '').toUpperCase().startsWith('OS');
+
+  /// O modo banco só serve para quem usa os gestos do Safereen: por padrão,
+  /// só o HyperOS precisa deles.
+  bool get needsBankMode => hyperOs || ownGestures || bankMode;
   String get device => _data['device'] as String? ?? '';
   String? get osVersion => _data['osVersion'] as String?;
   String get package => _data['package'] as String? ?? '';
@@ -214,8 +217,8 @@ abstract final class LauncherBridge {
   static Future<void> setBankNotification(bool enabled) =>
       _channel.invokeMethod('setBankNotification', {'enabled': enabled});
 
-  static Future<void> setOwnGestures(bool enabled, {bool? pill}) => _channel
-      .invokeMethod('setOwnGestures', {'enabled': enabled, 'pill': ?pill});
+  static Future<void> setOwnGestures(bool enabled) =>
+      _channel.invokeMethod('setOwnGestures', {'enabled': enabled});
 
   static Future<void> setEnabled(bool enabled) =>
       _channel.invokeMethod('setEnabled', {'enabled': enabled});

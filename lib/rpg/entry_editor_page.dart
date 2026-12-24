@@ -7,6 +7,7 @@ import '../services/media_codec.dart';
 import '../theme/app_colors.dart';
 import 'rpg_models.dart';
 import 'rpg_repository.dart';
+import '../widgets/notice.dart';
 
 /// Criar/editar ficha. Ao salvar, devolve o id da ficha.
 class EntryEditorPage extends StatefulWidget {
@@ -55,9 +56,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   }
 
   void _message(String text) {
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-    }
+    if (mounted) showNotice(context, text);
   }
 
   Future<void> _pickImage() async {

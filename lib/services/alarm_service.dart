@@ -86,6 +86,20 @@ abstract final class AlarmService {
     return true;
   }
 
+  /// Alarmes que vieram da conta (celular novo, reinstalação) não passam pela
+  /// tela que pede a permissão; sem ela, o aviso de alarme próximo não aparece.
+  static Future<void> ensureNotifications() async {
+    if (!_isAndroid) return;
+    await initialize();
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    if (await android?.areNotificationsEnabled() == false) {
+      await android?.requestNotificationsPermission();
+    }
+  }
+
   static Future<bool> canScheduleExactAlarms() async =>
       !_isAndroid ||
       (await _native.invokeMethod<bool>('canScheduleExactAlarms') ?? false);
@@ -266,6 +280,38 @@ abstract final class AlarmService {
       return;
     }
     await _scheduleOne(id: id, title: title, dateTime: dateTime);
+  }
+
+  /// Quando o alarme toca de novo, ou null se está desligado ou já passou.
+  static DateTime? nextRing(Map<String, dynamic> data, DateTime now) {
+    final at = data['scheduledAt'] as DateTime?;
+    if (at == null || data['enabled'] != true) return null;
+    final days = (data['repeatDays'] as List<dynamic>? ?? const []).cast<int>();
+    if (days.isEmpty) return at.isAfter(now) ? at : null;
+    final skip = data['skipUntil'] as DateTime?;
+    return nextRepeat(at, days, skip != null && skip.isAfter(now) ? skip : now);
+  }
+
+  /// Ordem da lista: os que vão tocar (o mais próximo antes), depois os
+  /// desligados e, no fim, os de uma vez só que já passaram.
+  static int compareForList(
+    Map<String, dynamic> a,
+    Map<String, dynamic> b,
+    DateTime now,
+  ) {
+    (int, DateTime) rank(Map<String, dynamic> data) {
+      final ring = nextRing(data, now);
+      if (ring != null) return (0, ring);
+      final off = nextRing({...data, 'enabled': true}, now);
+      if (off != null) return (1, off);
+      return (2, data['scheduledAt'] as DateTime? ?? DateTime(0));
+    }
+
+    final (groupA, timeA) = rank(a);
+    final (groupB, timeB) = rank(b);
+    if (groupA != groupB) return groupA.compareTo(groupB);
+    // Entre os que já passaram, o mais recente vem antes.
+    return groupA == 2 ? timeB.compareTo(timeA) : timeA.compareTo(timeB);
   }
 
   /// Próxima vez que um alarme repetitivo tocaria.

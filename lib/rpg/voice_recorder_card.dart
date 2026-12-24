@@ -10,6 +10,7 @@ import 'package:record/record.dart';
 import '../services/media_codec.dart';
 import '../services/user_preferences.dart';
 import '../theme/app_colors.dart';
+import '../widgets/notice.dart';
 
 /// Grava, toca, regrava e apaga a voz de um NPC.
 ///
@@ -231,8 +232,7 @@ class _VoiceRecorderCardState extends State<VoiceRecorderCard> {
   }
 
   void _message(String text) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    if (mounted) showNotice(context, text);
   }
 
   static String _format(Duration value) {

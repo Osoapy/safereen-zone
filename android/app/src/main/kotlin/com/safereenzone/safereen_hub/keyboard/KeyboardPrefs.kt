@@ -14,6 +14,8 @@ object KeyboardPrefs {
     const val SOUND = "sound"
     const val AUTO_CAPS = "autoCaps"
     const val DOUBLE_SPACE = "doubleSpacePeriod"
+    const val AUTO_CORRECT = "autoCorrect"
+    const val SUGGESTIONS = "suggestions"
     const val NUMBER_HINTS = "numberHints"
 
     const val SYMBOL_HINTS = "symbolHints"
@@ -39,6 +41,8 @@ object KeyboardPrefs {
             SOUND to p.getBoolean(SOUND, true),
             AUTO_CAPS to p.getBoolean(AUTO_CAPS, true),
             DOUBLE_SPACE to p.getBoolean(DOUBLE_SPACE, true),
+            AUTO_CORRECT to p.getBoolean(AUTO_CORRECT, true),
+            SUGGESTIONS to p.getBoolean(SUGGESTIONS, true),
             NUMBER_HINTS to p.getBoolean(NUMBER_HINTS, true),
             SYMBOL_HINTS to p.getBoolean(SYMBOL_HINTS, true),
             KEY_PREVIEW to p.getBoolean(KEY_PREVIEW, true),

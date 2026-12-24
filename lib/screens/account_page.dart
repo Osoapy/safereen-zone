@@ -12,6 +12,7 @@ import '../services/media_codec.dart';
 import '../services/offline_write.dart';
 import '../theme/app_colors.dart';
 import '../widgets/dispose_after_close.dart';
+import '../widgets/notice.dart';
 
 class AccountPage extends StatefulWidget {
   const AccountPage({super.key});
@@ -49,11 +50,7 @@ class _AccountPageState extends State<AccountPage> {
   }
 
   void _message(String message) {
-    if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
-    }
+    if (mounted) showNotice(context, message);
   }
 
   Future<void> _changePhoto() async {
@@ -72,7 +69,6 @@ class _AccountPageState extends State<AccountPage> {
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true)).orQueued();
       if (mounted) setState(() => _avatarBytes = MediaCodec.decode(encoded));
-      _message('Foto atualizada.');
     } on FirebaseException catch (error) {
       _message(_firebaseMessage(error.code));
     } finally {
@@ -90,7 +86,6 @@ class _AccountPageState extends State<AccountPage> {
     try {
       await _user.updateDisplayName(name);
       await _user.reload();
-      _message('Nome atualizado.');
     } on FirebaseException catch (error) {
       _message(_firebaseMessage(error.code));
     } finally {
@@ -268,7 +263,7 @@ class _AccountPageState extends State<AccountPage> {
                         foregroundColor: Colors.white,
                         backgroundImage: _avatarBytes != null
                             ? MemoryImage(_avatarBytes!)
-                            : const AssetImage('assets/user.png'),
+                            : const AssetImage('assets/user.jpg'),
                       ),
                       Positioned(
                         right: 0,

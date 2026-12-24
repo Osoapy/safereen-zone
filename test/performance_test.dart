@@ -46,15 +46,22 @@ void main() {
       ], day);
       expect((counts.due, counts.fresh), (2, 1));
       expect(counts.nextDue, DateTime(2026, 12, 27));
-      final plan = counts.plan(day, newLeft: 20);
+      final plan = counts.plan(day, left: 20);
       expect(plan.pending, 3);
       expect(plan.nextDue, DateTime(2026, 12, 27));
     });
 
+    test('no máximo 20 por dia, contando revisões e novas', () {
+      const counts = DeckCounts(due: 15, fresh: 15);
+      final plan = counts.plan(day, left: 20);
+      expect(plan.pending, 20);
+      expect(plan.nextDue, DateTime(2026, 12, 25));
+    });
+
     test('novas além do limite do dia voltam amanhã', () {
       const counts = DeckCounts(due: 0, fresh: 50);
-      expect(counts.plan(day, newLeft: 20).pending, 20);
-      final done = counts.plan(day, newLeft: 0);
+      expect(counts.plan(day, left: 20).pending, 20);
+      final done = counts.plan(day, left: 0);
       expect(done.pending, 0);
       expect(done.nextDue, DateTime(2026, 12, 25));
     });

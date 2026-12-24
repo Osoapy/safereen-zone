@@ -54,6 +54,14 @@ android {
         }
     }
 
+    // Bibliotecas nativas comprimidas: download bem menor (em troca, o Android
+    // as extrai ao instalar).
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     buildTypes {
         release {
             // Sem key.properties (ex.: `flutter run --release` num PC novo) cai
@@ -67,11 +75,21 @@ android {
     }
 }
 
+// O APK de release é só para celulares de 64 bits (arm64-v8a). Fica aqui, e não
+// em abiFilters, porque o plugin do Flutter sobrescreve o abiFilters; e só no
+// release, porque o emulador usa x86_64 no debug.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.packaging.jniLibs.excludes.addAll("lib/x86/**", "lib/x86_64/**", "lib/armeabi-v7a/**")
+    }
+}
+
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.emoji2:emoji2-emojipicker:1.5.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
+    testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

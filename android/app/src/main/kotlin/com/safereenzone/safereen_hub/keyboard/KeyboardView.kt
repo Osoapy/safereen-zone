@@ -47,7 +47,7 @@ enum class KeyIcon(data: String) {
 }
 
 /** Tipo de tecla. */
-private enum class Kind { CHAR, SHIFT, DELETE, SPACE, ENTER, TO_SYMBOLS, TO_MORE, TO_LETTERS, HIDE, SETTINGS, EMOJI, GIF, PASTE }
+private enum class Kind { CHAR, SHIFT, DELETE, SPACE, ENTER, TO_SYMBOLS, TO_MORE, TO_LETTERS, HIDE, SETTINGS, EMOJI, GIF, PASTE, SUGGESTION }
 
 private class Key(
     val label: String,
@@ -79,6 +79,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         fun onEmoji()
         fun onGif()
         fun onPaste()
+        fun onSuggestion(word: String)
         fun onKeyFeedback(kind: KeyFeedback)
     }
 
@@ -134,6 +135,20 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             field = value
             build()
         }
+
+    /** Palavras no lugar dos atalhos enquanto se digita (vazio = atalhos). */
+    fun showSuggestions(words: List<String>, strong: Int) {
+        if (words == suggestions.map { it.text } && strong == strongSuggestion) return
+        suggestions = words.map { Key(it, Kind.SUGGESTION) }
+        strongSuggestion = strong
+        if (width > 0) layoutKeys()
+        invalidate()
+    }
+
+    private var suggestions: List<Key> = emptyList()
+
+    /** A que entra ao apertar espaço (-1 = nenhuma). */
+    private var strongSuggestion = -1
     var emailKeys = false
         set(value) {
             if (field == value) return
@@ -181,7 +196,13 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private val toolbar = listOf(
         Key("", Kind.SETTINGS), Key("", Kind.GIF), Key("", Kind.PASTE), Key("", Kind.HIDE),
     )
-    private val allKeys get() = (if (showToolbar) toolbar else emptyList()) + rows.flatten()
+    private val topKeys
+        get() = when {
+            !showToolbar -> emptyList()
+            suggestions.isEmpty() -> toolbar
+            else -> suggestions + toolbar.last()
+        }
+    private val allKeys get() = topKeys + rows.flatten()
     private val handler = Handler(Looper.getMainLooper())
 
     // Toque atual
@@ -330,6 +351,12 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             val x = if (key.kind == Kind.HIDE) width - sidePad - slot else sidePad + i * slot
             key.rect.set(x, 0f, x + slot, toolbarHeight)
         }
+        if (suggestions.isNotEmpty()) {
+            val each = (width - sidePad * 2 - slot) / suggestions.size
+            suggestions.forEachIndexed { i, key ->
+                key.rect.set(sidePad + i * each, 0f, sidePad + (i + 1) * each, toolbarHeight)
+            }
+        }
         val unit = rows.maxOf { row -> row.sumOf { it.weight.toDouble() } }.toFloat()
         rows.forEachIndexed { r, row ->
             val total = row.sumOf { it.weight.toDouble() }.toFloat()
@@ -352,7 +379,11 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         textPaint.textSize = dp(22f)
         hintPaint.textSize = dp(10f)
         val upper = shift != SafereenKeyboard.Shift.OFF
-        if (showToolbar) for (key in toolbar) {
+        for (key in topKeys) {
+            if (key.kind == Kind.SUGGESTION) {
+                drawSuggestion(canvas, key)
+                continue
+            }
             if (key === pressed) {
                 keyPaint.color = pressedColor
                 canvas.drawCircle(key.rect.centerX(), key.rect.centerY(), dp(19f), keyPaint)
@@ -441,6 +472,32 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         }
         drawPreview(canvas)
         drawPopup(canvas)
+    }
+
+    private fun drawSuggestion(canvas: Canvas, key: Key) {
+        val at = suggestions.indexOf(key)
+        val strong = at == strongSuggestion
+        if (key === pressed) {
+            keyPaint.color = pressedColor
+            canvas.drawRoundRect(key.rect.left + dp(3f), dp(5f), key.rect.right - dp(3f), toolbarHeight - dp(5f), dp(10f), dp(10f), keyPaint)
+        }
+        if (at > 0) {
+            keyPaint.color = specialColor
+            canvas.drawRect(key.rect.left - dp(.5f), dp(13f), key.rect.left + dp(.5f), toolbarHeight - dp(13f), keyPaint)
+        }
+        textPaint.color = textColor
+        textPaint.isFakeBoldText = strong
+        textPaint.textSize = dp(17f)
+        // Palavra comprida encolhe para caber.
+        val room = key.rect.width() - dp(14f)
+        val wide = textPaint.measureText(key.label)
+        if (wide > room) textPaint.textSize = max(dp(11f), dp(17f) * room / wide)
+        val cy = key.rect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2
+        canvas.save()
+        canvas.clipRect(key.rect)
+        canvas.drawText(key.label, key.rect.centerX(), cy, textPaint)
+        canvas.restore()
+        textPaint.isFakeBoldText = false
     }
 
     private fun drawIcon(canvas: Canvas, icon: KeyIcon, cx: Float, cy: Float, size: Float) {
@@ -696,6 +753,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             Kind.EMOJI -> listener.onEmoji()
             Kind.GIF -> listener.onGif()
             Kind.PASTE -> listener.onPaste()
+            Kind.SUGGESTION -> listener.onSuggestion(key.text)
             Kind.DELETE -> Unit // já apagou no toque
         }
     }

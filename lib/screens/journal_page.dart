@@ -6,6 +6,7 @@ import '../theme/app_colors.dart';
 import '../widgets/emoji_picker.dart';
 import '../services/user_preferences.dart';
 import '../services/offline_write.dart';
+import '../widgets/notice.dart';
 
 /// Mais recentes primeiro; no mesmo dia, o último escrito vem antes.
 List<T> sortJournalEntries<T>(
@@ -235,21 +236,17 @@ class _JournalPageState extends State<JournalPage> {
                       ? null
                       : () async {
                           if (content.text.trim().isEmpty) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Escreva algo antes de salvar.'),
-                              ),
+                            showNotice(
+                              context,
+                              'Escreva algo antes de salvar.',
                             );
                             return;
                           }
                           if ((moodName.text.trim().isEmpty) !=
                               (moodEmoji.text.trim().isEmpty)) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Para salvar uma mood, informe o nome e o emoji.',
-                                ),
-                              ),
+                            showNotice(
+                              context,
+                              'Para salvar uma mood, informe o nome e o emoji.',
                             );
                             return;
                           }
@@ -290,12 +287,9 @@ class _JournalPageState extends State<JournalPage> {
                               setSheetState(() => saving = false);
                             }
                             if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    'Não foi possível salvar: $error',
-                                  ),
-                                ),
+                              showNotice(
+                                context,
+                                'Não foi possível salvar: $error',
                               );
                             }
                             return;

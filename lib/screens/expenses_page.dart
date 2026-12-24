@@ -6,6 +6,7 @@ import '../services/user_preferences.dart';
 import '../theme/app_colors.dart';
 import '../services/offline_write.dart';
 import '../widgets/dispose_after_close.dart';
+import '../widgets/notice.dart';
 
 /// Formata centavos como "R$ 1.234,56".
 String formatCents(int cents) {
@@ -74,9 +75,7 @@ class _ExpensesPageState extends State<ExpensesPage> {
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
 
   void _message(String text) {
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-    }
+    if (mounted) showNotice(context, text);
   }
 
   Future<void> _edit([QueryDocumentSnapshot<Map<String, dynamic>>? doc]) async {

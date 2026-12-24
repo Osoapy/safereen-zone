@@ -163,6 +163,7 @@ object AlarmFallback {
  */
 class AlarmBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        AlarmUpcoming.forgetShown(context)
         AlarmScheduler.rescheduleAll(context)
         // As preferências do modo banco só abrem depois do desbloqueio; aí o
         // Android envia BOOT_COMPLETED e este receptor roda de novo.

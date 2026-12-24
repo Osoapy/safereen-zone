@@ -35,12 +35,18 @@ class KeyboardChannel(
                 mapOf(
                     "enabled" to SafereenKeyboard.isEnabled(activity),
                     "selected" to SafereenKeyboard.isSelected(activity),
+                    "spellChecker" to SafereenSpellChecker.isSelected(activity),
                 ),
             )
             "openSystemSettings" -> {
                 activity.startActivity(
                     Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
+                result.success(true)
+            }
+            "useSpellChecker" -> result.success(SafereenSpellChecker.select(activity))
+            "forgetWords" -> {
+                PersonalWords.clear(activity)
                 result.success(true)
             }
             "openSpellChecker" -> {

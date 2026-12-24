@@ -129,7 +129,6 @@ class LauncherChannel(
                         "ownGestures" to NavGestures.isOn(activity),
                         "bankMode" to BankMode.isOn(activity),
                         "bankNotification" to BankMode.showsNotification(activity),
-                        "ownGesturesPill" to NavGestures.showPill(activity),
                         "buttonsHidden" to NavGestures.buttonsHidden(activity),
                     ) + Xiaomi.info(activity),
                 )
@@ -138,11 +137,7 @@ class LauncherChannel(
                     result.success(null)
                 }
                 "setOwnGestures" -> {
-                    NavGestures.set(
-                        activity,
-                        call.argument<Boolean>("enabled") ?: false,
-                        call.argument<Boolean>("pill"),
-                    )
+                    NavGestures.set(activity, call.argument<Boolean>("enabled") ?: false)
                     result.success(null)
                 }
                 "setBankMode" -> result.success(

@@ -9,6 +9,7 @@ import '../widgets/bank_mode_tile.dart';
 import 'launcher_bridge.dart';
 import 'launcher_config.dart';
 import 'launcher_widgets.dart';
+import '../widgets/notice.dart';
 
 /// Ativação e personalização do Safereen Launcher. Abre pelo app (card
 /// "Launcher") ou segurando o dedo na tela inicial.
@@ -115,10 +116,8 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
     await LauncherBridge.saveConfig(config);
   }
 
-  void _snack(String text) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text)));
+  void _notice(String text) {
+    if (mounted) showNotice(context, text);
   }
 
   String _appName(String? key) {
@@ -140,13 +139,8 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
     setState(() => _busy = true);
     try {
       await LauncherBridge.setWallpaper(file.path, target);
-      _snack(switch (target) {
-        'home' => 'Papel de parede da tela inicial trocado.',
-        'lock' => 'Papel de parede da tela de bloqueio trocado.',
-        _ => 'Papel de parede trocado nas duas telas.',
-      });
     } catch (error) {
-      _snack('Não foi possível trocar o papel de parede: $error');
+      _notice('Não foi possível trocar o papel de parede: $error');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -225,7 +219,7 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
           if (!value) {
             await LauncherBridge.setOwnGestures(false);
             if (status.isDefault) {
-              _snack('Escolha a tela inicial da Xiaomi de novo, se pedir.');
+              _notice('Escolha a tela inicial da Xiaomi de novo, se pedir.');
               await LauncherBridge.openHomeSettings();
             }
           }
@@ -249,13 +243,17 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
                 ? await LauncherBridge.openHomeSettings()
                 : await LauncherBridge.requestDefault();
             if (!ok) {
-              _snack('Abra Configurações › Apps › Apps padrão › Tela inicial.');
+              _notice(
+                'Abra Configurações › Apps › Apps padrão › Tela inicial.',
+              );
             }
           },
         ),
       if (status.enabled) ..._ownGestures(status),
-      const _Title('Banco'),
-      _Card(children: [BankModeTile(onChanged: _refreshStatus)]),
+      if (status.needsBankMode) ...[
+        const _Title('Banco'),
+        _Card(children: [BankModeTile(onChanged: _refreshStatus)]),
+      ],
     ];
   }
 
@@ -269,9 +267,9 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
         children: [
           const Text(
             'Gestos de navegação feitos pelo próprio Safereen, sem root: '
-            'deslize de baixo para cima para ir ao início, deslize e segure '
-            'para os recentes e deslize de uma borda lateral para dentro para '
-            'voltar.',
+            'deslize rápido de baixo para cima para ir ao início, deslize mais '
+            'devagar para ver os apps abertos e deslize de uma borda lateral '
+            'para dentro para voltar.',
             style: TextStyle(color: AppColors.muted),
           ),
           const SizedBox(height: 8),
@@ -288,16 +286,6 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
             },
           ),
           if (on) ...[
-            _SwitchTile(
-              icon: Icons.horizontal_rule_rounded,
-              title: 'Mostrar a barrinha',
-              subtitle: 'Linha branca na borda de baixo, como no sistema.',
-              value: status.ownGesturesPill,
-              onChanged: (value) async {
-                await LauncherBridge.setOwnGestures(true, pill: value);
-                await _refreshStatus();
-              },
-            ),
             _Tile(
               icon: status.lockService
                   ? Icons.check_circle_rounded
@@ -322,7 +310,7 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
                 'vez pelo computador (Depuração USB ligada):',
               ),
               const SizedBox(height: 8),
-              _Command(text: grant, onCopied: () => _snack('Comando copiado.')),
+              _Command(text: grant),
             ] else if (status.xiaomi)
               _Tile(
                 icon: status.buttonsHidden
@@ -392,7 +380,7 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
               value: status.wantGestures,
               onChanged: (value) async {
                 if (!await LauncherBridge.setForceGestures(value)) {
-                  _snack('O sistema recusou a mudança.');
+                  _notice('O sistema recusou a mudança.');
                 }
                 await _refreshStatus();
               },
@@ -406,14 +394,14 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
               '2. Ligue o cabo no PC e rode:',
             ),
             const SizedBox(height: 8),
-            _Command(text: grant, onCopied: () => _snack('Comando copiado.')),
+            _Command(text: grant),
             const SizedBox(height: 8),
             const Text(
               '3. Volte aqui e ligue "Gestos com este launcher". '
               'Ou rode só este comando, que liga os gestos direto:',
             ),
             const SizedBox(height: 8),
-            _Command(text: direct, onCopied: () => _snack('Comando copiado.')),
+            _Command(text: direct),
           ],
           const SizedBox(height: 8),
           TextButton.icon(
@@ -492,11 +480,7 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
             FilledButton.icon(
               onPressed: () async {
                 final ok = await LauncherBridge.rootApplyGestures();
-                _snack(
-                  ok
-                      ? 'Gestos ligados. Se não responderem, reinicie o celular.'
-                      : 'O root recusou o comando.',
-                );
+                if (!ok) _notice('O root recusou o comando.');
                 await _refreshStatus();
               },
               icon: const Icon(Icons.swipe_up_rounded),
@@ -524,7 +508,7 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
       _root = result;
       _checkingRoot = false;
     });
-    if (!result.granted) _snack('Root não liberado (ou não existe).');
+    if (!result.granted) _notice('Root não liberado (ou não existe).');
   }
 
   // Personalização
@@ -1134,7 +1118,6 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
       subtitle: 'Guarde o texto para usar em outro celular.',
       onTap: () async {
         await Clipboard.setData(ClipboardData(text: c.encode()));
-        _snack('Configuração copiada.');
       },
     ),
     _Tile(
@@ -1143,11 +1126,10 @@ class _LauncherSettingsPageState extends State<LauncherSettingsPage>
       onTap: () async {
         final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
         if (text == null || !text.trim().startsWith('{')) {
-          _snack('Copie antes uma configuração do launcher.');
+          _notice('Copie antes uma configuração do launcher.');
           return;
         }
         await _replace(LauncherConfig.decode(text));
-        _snack('Configuração aplicada.');
       },
     ),
     _Tile(
@@ -1626,11 +1608,17 @@ class _ColorRow extends StatelessWidget {
   );
 }
 
-class _Command extends StatelessWidget {
-  const _Command({required this.text, required this.onCopied});
+class _Command extends StatefulWidget {
+  const _Command({required this.text});
 
   final String text;
-  final VoidCallback onCopied;
+
+  @override
+  State<_Command> createState() => _CommandState();
+}
+
+class _CommandState extends State<_Command> {
+  bool _copied = false;
 
   @override
   Widget build(BuildContext context) => Material(
@@ -1639,8 +1627,8 @@ class _Command extends StatelessWidget {
     child: InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: () async {
-        await Clipboard.setData(ClipboardData(text: text));
-        onCopied();
+        await Clipboard.setData(ClipboardData(text: widget.text));
+        if (mounted) setState(() => _copied = true);
       },
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
@@ -1648,7 +1636,7 @@ class _Command extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                text,
+                widget.text,
                 style: const TextStyle(
                   color: Colors.white,
                   fontFamily: 'monospace',
@@ -1656,7 +1644,11 @@ class _Command extends StatelessWidget {
                 ),
               ),
             ),
-            const Icon(Icons.copy_rounded, color: Colors.white70, size: 20),
+            Icon(
+              _copied ? Icons.check_rounded : Icons.copy_rounded,
+              color: Colors.white70,
+              size: 20,
+            ),
           ],
         ),
       ),

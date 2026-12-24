@@ -12,6 +12,8 @@ class KeyboardPrefs {
       sound = data['sound'] as bool? ?? true,
       autoCaps = data['autoCaps'] as bool? ?? true,
       doubleSpacePeriod = data['doubleSpacePeriod'] as bool? ?? true,
+      autoCorrect = data['autoCorrect'] as bool? ?? true,
+      suggestions = data['suggestions'] as bool? ?? true,
       numberHints = data['numberHints'] as bool? ?? true,
       symbolHints = data['symbolHints'] as bool? ?? true,
       keyPreview = data['keyPreview'] as bool? ?? true,
@@ -25,6 +27,8 @@ class KeyboardPrefs {
   final bool sound;
   final bool autoCaps;
   final bool doubleSpacePeriod;
+  final bool autoCorrect;
+  final bool suggestions;
   final bool numberHints;
   final bool symbolHints;
   final bool keyPreview;
@@ -52,23 +56,32 @@ abstract final class KeyboardBridge {
             const {},
       );
 
-  static Future<({bool enabled, bool selected})> status() async {
+  /// [spellChecker]: o corretor do sistema (sublinhado) é o do Safereen.
+  static Future<({bool enabled, bool selected, bool spellChecker})>
+  status() async {
     try {
       final data =
           await _channel.invokeMapMethod<String, dynamic>('status') ?? const {};
       return (
         enabled: data['enabled'] == true,
         selected: data['selected'] == true,
+        spellChecker: data['spellChecker'] == true,
       );
     } on PlatformException {
-      return (enabled: false, selected: false);
+      return (enabled: false, selected: false, spellChecker: false);
     } on MissingPluginException {
-      return (enabled: false, selected: false);
+      return (enabled: false, selected: false, spellChecker: false);
     }
   }
 
   static Future<void> openSystemSettings() =>
       _channel.invokeMethod('openSystemSettings');
+
+  /// Escolhe o corretor do Safereen; falso quando o Android não deixa e é
+  /// preciso escolher na tela do sistema.
+  static Future<bool> useSpellChecker() async =>
+      await _channel.invokeMethod<bool>('useSpellChecker') ?? false;
+  static Future<void> forgetWords() => _channel.invokeMethod('forgetWords');
   static Future<void> openSpellChecker() =>
       _channel.invokeMethod('openSpellChecker');
   static Future<void> openGiphy() => _channel.invokeMethod('openGiphy');

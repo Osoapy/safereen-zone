@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <!-- Notificação fixa do modo banco -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <!-- Gravar a voz dos NPCs no módulo de RPG -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
@@ -142,6 +144,15 @@
         <receiver
             android:name=".launcher.BankModeReceiver"
             android:exported="false"/>
+        <!-- Mantém a notificação do modo banco fixa no topo. -->
+        <service
+            android:name=".launcher.BankNotificationService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Botão sempre visível para desligar os gestos antes de abrir o app do banco"/>
+        </service>
         <!-- Configurações do teclado (engrenagem do teclado e Configurações do Android). -->
         <activity
             android:name=".keyboard.KeyboardSettingsActivity"
@@ -172,6 +183,20 @@
             <meta-data
                 android:name="android.view.im"
                 android:resource="@xml/method" />
+        </service>
+        <!-- Corretor do sistema (sublinhado vermelho), com o dicionário do teclado. -->
+        <service
+            android:name=".keyboard.SafereenSpellChecker"
+            android:label="@string/keyboard_name"
+            android:process=":teclado"
+            android:exported="true"
+            android:permission="android.permission.BIND_TEXT_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.textservice.SpellCheckerService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.textservice.scs"
+                android:resource="@xml/spell_checker" />
         </service>
         <!-- GIFs enviados pelo teclado (só a pasta de cache dele). -->
         <provider

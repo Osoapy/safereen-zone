@@ -11,6 +11,7 @@ import 'launcher_config.dart';
 import 'launcher_drawer.dart';
 import 'launcher_settings_page.dart';
 import 'launcher_widgets.dart';
+import '../widgets/notice.dart';
 
 /// App do launcher (ponto de entrada `launcherMain`, sem Firebase).
 class LauncherApp extends StatelessWidget {
@@ -202,7 +203,7 @@ class _LauncherHomeState extends State<LauncherHome>
       from: from == Rect.zero ? null : from,
     );
     if (!ok) {
-      _snack('Não foi possível abrir ${app.label}.');
+      _notice('Não foi possível abrir ${app.label}.');
       return;
     }
     _config.usage[app.key] = (_config.usage[app.key] ?? 0) + 1;
@@ -226,10 +227,8 @@ class _LauncherHomeState extends State<LauncherHome>
     if (app != null) await _launch(app, Rect.zero);
   }
 
-  void _snack(String text) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text)));
+  void _notice(String text) {
+    if (mounted) showNotice(context, text);
   }
 
   Future<void> _openSettings() async {
@@ -258,7 +257,7 @@ class _LauncherHomeState extends State<LauncherHome>
     switch (_config.doubleTap) {
       case 'lock':
         if (!await LauncherBridge.lockScreen()) {
-          _snack(
+          _notice(
             'Para bloquear com toque duplo, ative "Safereen Launcher: bloquear tela" em Acessibilidade.',
           );
         }
@@ -308,7 +307,9 @@ class _LauncherHomeState extends State<LauncherHome>
   Future<void> _onClockTap() async {
     switch (_config.clockTap) {
       case 'alarms':
-        if (!await LauncherBridge.openAlarms()) _snack('Nenhum app de alarme.');
+        if (!await LauncherBridge.openAlarms()) {
+          _notice('Nenhum app de alarme.');
+        }
       case 'app':
         await _openKey(_config.clockApp);
     }

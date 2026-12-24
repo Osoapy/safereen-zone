@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../theme/app_colors.dart';
 import '../widgets/brand_mark.dart';
 import '../widgets/dispose_after_close.dart';
+import '../widgets/notice.dart';
 
 class AuthPage extends StatefulWidget {
   const AuthPage({super.key});
@@ -76,12 +77,9 @@ class _AuthPageState extends State<AuthPage> {
     try {
       await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Link de redefinição enviado para $email. Confira também o spam.',
-            ),
-          ),
+        showNotice(
+          context,
+          'Link de redefinição enviado para $email. Confira também o spam.',
         );
       }
     } on FirebaseAuthException catch (error) {

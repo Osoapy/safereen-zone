@@ -52,6 +52,8 @@ class _BankModeTileState extends State<BankModeTile>
   @override
   Widget build(BuildContext context) {
     final status = _status;
+    // Sem os gestos do Safereen não há o que desligar para usar o banco.
+    if (status == null || !status.needsBankMode) return const SizedBox.shrink();
     return Material(
       type: MaterialType.transparency,
       child: Column(
@@ -63,27 +65,27 @@ class _BankModeTileState extends State<BankModeTile>
             ),
             title: const Text('Modo banco'),
             subtitle: Text(
-              status?.bankMode == true
+              status.bankMode
                   ? 'Gestos e acessibilidade desligados.'
                   : 'Desliga os gestos e a acessibilidade para usar o banco.',
             ),
-            value: status?.bankMode ?? false,
-            onChanged: status == null ? null : _toggle,
+            value: status.bankMode,
+            onChanged: _toggle,
           ),
-          SwitchListTile(
+          CheckboxListTile(
             secondary: const Icon(
               Icons.notifications_rounded,
               color: AppColors.purple,
             ),
-            title: const Text('Botão na notificação'),
-            subtitle: const Text('Fica fixa enquanto os gestos estão em uso.'),
-            value: status?.bankNotification ?? true,
-            onChanged: status == null
-                ? null
-                : (value) async {
-                    await LauncherBridge.setBankNotification(value);
-                    await _refresh();
-                  },
+            title: const Text('Notificação do modo banco'),
+            subtitle: const Text(
+              'Fica fixa no topo enquanto os gestos estão em uso.',
+            ),
+            value: status.bankNotification,
+            onChanged: (value) async {
+              await LauncherBridge.setBankNotification(value ?? false);
+              await _refresh();
+            },
           ),
         ],
       ),

@@ -58,8 +58,8 @@ adb_ uninstall "$PKG" >/dev/null 2>&1 || true
 adb_ install -g "$APP_APK"
 adb_ install -g "$TEST_APK"
 
-echo "== Alarmes: atualização, saída da conta e pular"
-instrument -e class "$TESTS.AlarmDeviceTest"
+echo "== Gestos e alarmes: atualização, saída da conta e pular"
+instrument -e class "$PKG.launcher.BottomGestureTest,$PKG.launcher.BankNotificationTest,$TESTS.AlarmDeviceTest"
 
 echo "== Reinício: o alarme toca antes do primeiro desbloqueio"
 # Um app nunca aberto não recebe o aviso de que o celular ligou.

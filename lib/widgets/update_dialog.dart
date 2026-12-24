@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../services/update_service.dart';
 import '../theme/app_colors.dart';
+import 'notice.dart';
 
 /// Diálogo "Nova versão disponível", no visual creme/laranja do app.
 abstract final class UpdatePrompt {
@@ -23,21 +24,18 @@ abstract final class UpdatePrompt {
 
   /// Verificação manual (Configurações), com feedback.
   static Future<void> checkManually(BuildContext context) async {
-    final messenger = ScaffoldMessenger.of(context);
     try {
       final release = await UpdateService.checkForUpdate();
       if (!context.mounted) return;
       if (release == null) {
-        messenger.showSnackBar(
-          const SnackBar(content: Text('Você já está na versão mais recente.')),
-        );
+        await showNotice(context, 'Você já está na versão mais recente.');
       } else {
         await show(context, release);
       }
     } catch (error) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('Não foi possível verificar: $error')),
-      );
+      if (context.mounted) {
+        await showNotice(context, 'Não foi possível verificar: $error');
+      }
     }
   }
 

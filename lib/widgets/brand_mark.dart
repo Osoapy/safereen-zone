@@ -14,7 +14,7 @@ class BrandMark extends StatelessWidget {
         ClipRRect(
           borderRadius: BorderRadius.circular(compact ? 14 : 16),
           child: Image.asset(
-            'assets/logo.png',
+            'assets/logo_app.png',
             width: compact ? 48 : 52,
             height: compact ? 48 : 52,
             fit: BoxFit.cover,

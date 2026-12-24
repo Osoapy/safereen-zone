@@ -7,6 +7,7 @@ import 'campaign_page.dart';
 import 'rpg_models.dart';
 import 'rpg_repository.dart';
 import 'rpg_widgets.dart';
+import '../widgets/notice.dart';
 
 /// Lista de campanhas. Só é aberta pelo card que aparece para a conta mestre,
 /// e a tela também confere o e-mail.
@@ -22,9 +23,7 @@ class _RpgHomePageState extends State<RpgHomePage> {
   late final _campaigns = _repo.watchCampaigns();
 
   void _message(String text) {
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-    }
+    if (mounted) showNotice(context, text);
   }
 
   void _open(String id) => Navigator.push(

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -11,6 +12,7 @@ import '../theme/app_colors.dart';
 import '../widgets/upcoming_alarm_banner.dart';
 import '../services/offline_write.dart';
 import '../widgets/dispose_after_close.dart';
+import '../widgets/notice.dart';
 
 class AlarmsPage extends StatefulWidget {
   const AlarmsPage({super.key});
@@ -22,11 +24,13 @@ class AlarmsPage extends StatefulWidget {
 class _AlarmsPageState extends State<AlarmsPage> {
   static const _weekdays = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
   late final CollectionReference<Map<String, dynamic>> _alarms;
+  late final _stream = _alarms.orderBy('scheduledAt').snapshots();
   bool _saving = false;
   bool _fullScreenAllowed = true;
   bool _overlayAllowed = true;
   String? _customSound;
   AppLifecycleListener? _lifecycle;
+  Timer? _ticker;
 
   Future<void> _refreshFullScreen() async {
     final allowed = await AlarmService.canUseFullScreen();
@@ -42,6 +46,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
   @override
   void dispose() {
     _lifecycle?.dispose();
+    _ticker?.cancel();
     super.dispose();
   }
 
@@ -52,6 +57,10 @@ class _AlarmsPageState extends State<AlarmsPage> {
         .collection('users')
         .doc(FirebaseAuth.instance.currentUser!.uid)
         .collection('alarms');
+    // Um alarme que toca com a tela aberta muda de lugar na lista.
+    _ticker = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) setState(() {});
+    });
     _initialize();
   }
 
@@ -99,11 +108,9 @@ class _AlarmsPageState extends State<AlarmsPage> {
         final name = await AlarmService.pickCustomSound();
         if (name == null) return;
         if (mounted) setState(() => _customSound = name);
-        _showMessage('Os alarmes vão tocar "$name".');
       } else {
         await AlarmService.clearCustomSound();
         if (mounted) setState(() => _customSound = null);
-        _showMessage('Os alarmes voltaram ao som padrão.');
       }
     } catch (error) {
       _showMessage('Não foi possível usar esse arquivo: $error');
@@ -111,10 +118,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
   }
 
   void _showMessage(String message) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    if (mounted) showNotice(context, message);
   }
 
   Future<DateTime?> _pickDateTime(
@@ -378,6 +382,20 @@ class _AlarmsPageState extends State<AlarmsPage> {
     title.disposeAfterClose();
   }
 
+  static List<QueryDocumentSnapshot<Map<String, dynamic>>> _sorted(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+  ) {
+    final now = DateTime.now();
+    Map<String, dynamic> plain(Map<String, dynamic> data) => {
+      ...data,
+      'scheduledAt': (data['scheduledAt'] as Timestamp?)?.toDate(),
+      'skipUntil': (data['skipUntil'] as Timestamp?)?.toDate(),
+    };
+    final entries = [for (final doc in docs) (doc, plain(doc.data()))]
+      ..sort((a, b) => AlarmService.compareForList(a.$2, b.$2, now));
+    return [for (final entry in entries) entry.$1];
+  }
+
   static DateTime? _skipUntil(Map<String, dynamic> data) {
     final value = (data['skipUntil'] as Timestamp?)?.toDate();
     return value != null && value.isAfter(DateTime.now()) ? value : null;
@@ -499,7 +517,6 @@ class _AlarmsPageState extends State<AlarmsPage> {
             'enabled': true,
             'skipUntil': Timestamp.fromDate(next),
           }).orQueued();
-          _showMessage('Pulando só a próxima vez.');
         default:
           await AlarmService.cancel(notificationId, repeatDays: repeatDays);
           await alarm.reference.update({
@@ -638,7 +655,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
         const UpcomingAlarmBanner(padding: EdgeInsets.fromLTRB(22, 0, 22, 12)),
         Expanded(
           child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: _alarms.orderBy('scheduledAt').snapshots(),
+            stream: _stream,
             builder: (context, snapshot) {
               if (snapshot.hasError) {
                 return Center(
@@ -654,7 +671,7 @@ class _AlarmsPageState extends State<AlarmsPage> {
               if (!snapshot.hasData) {
                 return const Center(child: CircularProgressIndicator());
               }
-              final alarms = snapshot.data!.docs;
+              final alarms = _sorted(snapshot.data!.docs);
               if (alarms.isEmpty) {
                 return const Center(
                   child: Text(

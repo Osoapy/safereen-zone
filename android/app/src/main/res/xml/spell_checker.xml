@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<spell-checker xmlns:android="http://schemas.android.com/apk/res/android"
+    android:label="@string/keyboard_name"
+    android:settingsActivity="com.safereenzone.safereen_hub.keyboard.KeyboardSettingsActivity">
+    <subtype
+        android:label="@string/keyboard_subtype_pt"
+        android:subtypeLocale="pt_BR"
+        android:languageTag="pt-BR" />
+    <subtype
+        android:label="@string/keyboard_subtype_en"
+        android:subtypeLocale="en_US"
+        android:languageTag="en-US" />
+    <subtype
+        android:label="@string/keyboard_subtype_es"
+        android:subtypeLocale="es_ES"
+        android:languageTag="es-ES" />
+</spell-checker>

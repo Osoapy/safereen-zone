@@ -7,6 +7,7 @@ import 'entry_editor_page.dart';
 import 'rpg_models.dart';
 import 'rpg_repository.dart';
 import 'rpg_widgets.dart';
+import '../widgets/notice.dart';
 
 /// Uma campanha: busca por nome, filtro por categoria e grade de fichas.
 class CampaignPage extends StatefulWidget {
@@ -44,9 +45,7 @@ class _CampaignPageState extends State<CampaignPage> {
   }
 
   void _message(String text) {
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-    }
+    if (mounted) showNotice(context, text);
   }
 
   Future<void> _addCategory(int nextOrder) async {

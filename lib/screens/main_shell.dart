@@ -103,6 +103,9 @@ class _MainShellState extends State<MainShell> {
         );
       }
       if (!_sameUser(user)) return;
+      if (alarms.data.any((alarm) => alarm['enabled'] == true)) {
+        await AlarmService.ensureNotifications();
+      }
       await AlarmService.syncAll(alarms.data);
     } catch (error) {
       // Sem rede: os alarmes já agendados continuam valendo.
@@ -246,7 +249,7 @@ class _MainShellState extends State<MainShell> {
                                 foregroundColor: Colors.white,
                                 backgroundImage: _avatarBytes != null
                                     ? MemoryImage(_avatarBytes!)
-                                    : const AssetImage('assets/user.png'),
+                                    : const AssetImage('assets/user.jpg'),
                               ),
                             ),
                           ),

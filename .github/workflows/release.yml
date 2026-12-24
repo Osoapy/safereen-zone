@@ -121,7 +121,7 @@ jobs:
         env:
           GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY }}
         run: |
-          flutter build apk --release \
+          flutter build apk --release --target-platform android-arm64 \
             --build-name=${{ steps.version.outputs.name }} \
             --build-number=${{ steps.version.outputs.code }} \
             --dart-define-from-file=firebase.json \
@@ -129,6 +129,10 @@ jobs:
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-release.apk \
             "dist/safereen-zone-v${{ steps.version.outputs.name }}.apk"
+          # Só 64 bits: outra arquitetura aqui dobraria o tamanho do download.
+          if unzip -l dist/*.apk | grep -E ' lib/' | grep -v ' lib/arm64-v8a/'; then
+            echo "::error::APK com bibliotecas de outra arquitetura"; exit 1
+          fi
           # Confere que o APK foi assinado com a keystore de release (não a de debug).
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --print-certs dist/*.apk | tee signer.txt

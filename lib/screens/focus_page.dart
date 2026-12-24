@@ -94,17 +94,6 @@ class _FocusPageState extends State<FocusPage> {
         }, SetOptions(merge: true)).orQueued();
       } catch (_) {}
     }
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            finished == _Phase.focus
-                ? 'Sessão concluída! Hora da pausa.'
-                : 'Pausa acabou. Bora focar!',
-          ),
-        ),
-      );
-    }
   }
 
   Future<void> _start() async {

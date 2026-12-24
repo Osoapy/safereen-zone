@@ -17,7 +17,7 @@ class KeyboardSettingsPage extends StatefulWidget {
 class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
     with WidgetsBindingObserver {
   KeyboardPrefs? _prefs;
-  ({bool enabled, bool selected})? _status;
+  ({bool enabled, bool selected, bool spellChecker})? _status;
 
   static const _languages = {
     'pt': 'Português (Brasil)',
@@ -101,6 +101,34 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
     if (mounted) setState(() => _prefs = prefs);
   }
 
+  Future<void> _spellChecker() async {
+    final done =
+        _status?.spellChecker != true && await KeyboardBridge.useSpellChecker();
+    if (!done) await KeyboardBridge.openSpellChecker();
+    await _load();
+  }
+
+  Future<void> _forgetWords() async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Esquecer palavras aprendidas?'),
+        content: const Text('O corretor volta a corrigir essas palavras.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Esquecer'),
+          ),
+        ],
+      ),
+    );
+    if (sure == true) await KeyboardBridge.forgetWords();
+  }
+
   void _back() {
     if (widget.standalone) {
       KeyboardBridge.close();
@@ -150,8 +178,7 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
                   ],
                 ),
                 const _Note(
-                  'O sublinhado vermelho vem do corretor do Android e segue '
-                  'o idioma escolhido aqui.',
+                  'O corretor e as sugestões seguem o idioma escolhido aqui.',
                 ),
                 const _Section('Toque'),
                 _Card(
@@ -205,6 +232,64 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
                       onChanged: (v) => _set('keyPreview', v),
                     ),
                   ],
+                ),
+                const _Section('Corretor'),
+                _Card(
+                  children: [
+                    SwitchListTile(
+                      secondary: const Icon(
+                        Icons.auto_fix_high_rounded,
+                        color: AppColors.purple,
+                      ),
+                      title: const Text('Corrigir ao digitar'),
+                      subtitle: const Text(
+                        'Ao apertar espaço. Apagar logo depois desfaz.',
+                      ),
+                      value: prefs.autoCorrect,
+                      onChanged: (v) => _set('autoCorrect', v),
+                    ),
+                    SwitchListTile(
+                      secondary: const Icon(
+                        Icons.short_text_rounded,
+                        color: AppColors.purple,
+                      ),
+                      title: const Text('Sugestões acima das teclas'),
+                      value: prefs.suggestions,
+                      onChanged: (v) => _set('suggestions', v),
+                    ),
+                    ListTile(
+                      leading: Icon(
+                        _status?.spellChecker == true
+                            ? Icons.check_circle_rounded
+                            : Icons.spellcheck_rounded,
+                        color: _status?.spellChecker == true
+                            ? AppColors.green
+                            : AppColors.purple,
+                      ),
+                      title: const Text('Sublinhado vermelho'),
+                      subtitle: Text(
+                        _status?.spellChecker == true
+                            ? 'Usando o corretor do Safereen.'
+                            : 'Toque para usar o corretor do Safereen, que '
+                                  'conhece as gírias.',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: _spellChecker,
+                    ),
+                    ListTile(
+                      leading: const Icon(
+                        Icons.delete_sweep_rounded,
+                        color: AppColors.purple,
+                      ),
+                      title: const Text('Esquecer palavras aprendidas'),
+                      onTap: _forgetWords,
+                    ),
+                  ],
+                ),
+                const _Note(
+                  'Gírias e abreviações (pqp, wtf, rt, dd, prc, pprt, fdp, '
+                  'mn, vc, tmj…) não são corrigidas. Toque na palavra '
+                  'digitada, acima das teclas, para o teclado aprender.',
                 ),
                 const _Section('Digitação'),
                 _Card(
@@ -299,18 +384,6 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
                   children: [
                     ListTile(
                       leading: const Icon(
-                        Icons.spellcheck_rounded,
-                        color: AppColors.purple,
-                      ),
-                      title: const Text('Corretor ortográfico'),
-                      subtitle: const Text(
-                        'Ligar, desligar ou trocar o corretor.',
-                      ),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: KeyboardBridge.openSpellChecker,
-                    ),
-                    ListTile(
-                      leading: const Icon(
                         Icons.keyboard_rounded,
                         color: AppColors.purple,
                       ),
@@ -329,19 +402,19 @@ class _KeyboardSettingsPageState extends State<KeyboardSettingsPage>
     final status = _status;
     final (title, subtitle, icon, color) = switch (status) {
       null => ('Teclado', '…', Icons.keyboard_rounded, AppColors.purple),
-      (enabled: false, selected: _) => (
+      (enabled: false, selected: _, spellChecker: _) => (
         'Ativar o teclado',
         'Ligue "Safereen Zone" na lista de teclados.',
         Icons.keyboard_rounded,
         AppColors.purple,
       ),
-      (enabled: true, selected: false) => (
+      (enabled: true, selected: false, spellChecker: _) => (
         'Usar este teclado',
         'Toque e escolha "Safereen Zone".',
         Icons.keyboard_alt_outlined,
         AppColors.purple,
       ),
-      (enabled: true, selected: true) => (
+      (enabled: true, selected: true, spellChecker: _) => (
         'Safereen Zone em uso',
         'Toque para trocar de teclado.',
         Icons.check_circle_rounded,

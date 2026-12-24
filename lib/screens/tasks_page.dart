@@ -7,6 +7,7 @@ import '../services/user_preferences.dart';
 import '../theme/app_colors.dart';
 import '../services/offline_write.dart';
 import '../widgets/dispose_after_close.dart';
+import '../widgets/notice.dart';
 
 /// Posição entre duas vizinhas (null = ponta da lista), para mover uma tarefa
 /// gravando só ela. Devolve null se não cabe mais nada no meio: aí é preciso
@@ -108,10 +109,7 @@ class _TasksPageState extends State<TasksPage> {
   }
 
   void _showError(String message, Object error) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('$message: $error')));
+    if (mounted) showNotice(context, '$message: $error');
   }
 
   static TaskReminder? _reminderOf(Map<String, dynamic> data) =>
@@ -288,10 +286,9 @@ class _TasksPageState extends State<TasksPage> {
                 if (at != null &&
                     days.isEmpty &&
                     !at!.isAfter(DateTime.now())) {
-                  ScaffoldMessenger.of(this.context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Escolha um horário futuro pro lembrete.'),
-                    ),
+                  showNotice(
+                    dialogContext,
+                    'Escolha um horário futuro pro lembrete.',
                   );
                   return;
                 }

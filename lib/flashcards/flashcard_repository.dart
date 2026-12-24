@@ -10,6 +10,7 @@ import '../services/user_preferences.dart';
 import 'presets.dart';
 import 'srs.dart';
 import '../services/offline_write.dart';
+import '../services/list_order.dart';
 
 class Deck {
   const Deck({
@@ -17,6 +18,7 @@ class Deck {
     required this.name,
     required this.cardCount,
     this.presetKey,
+    this.position,
   });
 
   factory Deck.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -26,6 +28,7 @@ class Deck {
       name: data['name'] as String? ?? 'Deck',
       cardCount: (data['cardCount'] as num?)?.toInt() ?? 0,
       presetKey: data['presetKey'] as String?,
+      position: data['position'] as num?,
     );
   }
 
@@ -33,6 +36,9 @@ class Deck {
   final String name;
   final int cardCount;
   final String? presetKey;
+
+  /// Lugar escolhido na lista (null = ainda não foi arrastado).
+  final num? position;
 }
 
 class Flashcard {
@@ -78,8 +84,8 @@ class FlashcardRepository {
     : _db = db ?? FirebaseFirestore.instance,
       _uid = uid ?? FirebaseAuth.instance.currentUser!.uid;
 
-  /// Cartas novas por deck por dia (o Anki também usa 20 por padrão).
-  static const newPerDay = 20;
+  /// Máximo de cartas por deck por dia, somando revisões e novas.
+  static const dailyLimit = 20;
 
   final String _uid;
   final FirebaseFirestore _db;
@@ -95,7 +101,17 @@ class FlashcardRepository {
   Stream<List<Deck>> watchDecks() => _decks
       .orderBy('createdAt')
       .snapshots()
-      .map((snap) => snap.docs.map(Deck.fromDoc).toList());
+      .map(
+        (snap) => applyOrder(
+          snap.docs.map(Deck.fromDoc),
+          id: (deck) => deck.id,
+          position: (deck) => deck.position,
+        ),
+      );
+
+  /// Grava a ordem dos decks, do primeiro ao último.
+  Future<void> reorderDecks(List<String> ids) =>
+      saveOrder([for (final id in ids) _decks.doc(id)]);
 
   Future<String> createDeck(String name) async {
     final doc = _decks.doc();
@@ -145,16 +161,51 @@ class FlashcardRepository {
     return deck.id;
   }
 
-  /// Cria o deck de Morse uma única vez por conta.
-  Future<void> ensureMorse() async {
-    final prefs = await UserPreferences.reference.get();
-    if (prefs.data()?['flashcardsSeeded'] == true) return;
-    await UserPreferences.set('flashcardsSeeded', true);
-    final existing = await _decks
-        .where('presetKey', isEqualTo: morseDeck.key)
-        .limit(1)
-        .get();
-    if (existing.docs.isEmpty) await addPreset(morseDeck);
+  /// Cria os decks padrão uma única vez por conta. Depois disso, os que o
+  /// usuário excluir só voltam por "Adicionar deck pronto".
+  Future<void> ensureDefaults() async {
+    const flag = 'flashcardsDefaults';
+    final settings = _db
+        .collection('users')
+        .doc(_uid)
+        .collection('settings')
+        .doc('preferences');
+    final prefs = await settings.get();
+    if (prefs.data()?[flag] == true) return;
+    final existing = await _decks.get();
+    // Sem internet o cache pode estar incompleto: tenta na próxima vez.
+    if (prefs.metadata.isFromCache || existing.metadata.isFromCache) return;
+
+    // Versões antigas criavam o Morse sozinhas. Sai se nunca foi usado.
+    if (prefs.data()?['flashcardsSeeded'] == true) {
+      for (final deck in existing.docs) {
+        if (await _isUntouched(deck, morseDeck)) await deleteDeck(deck.id);
+      }
+    }
+    final have = {for (final deck in existing.docs) deck.data()['presetKey']};
+    for (final preset in defaultDecks) {
+      if (!have.contains(preset.key)) await addPreset(preset);
+    }
+    await settings.set({flag: true}, SetOptions(merge: true)).orQueued();
+  }
+
+  /// O deck está igual ao pronto e nenhuma carta foi estudada?
+  Future<bool> _isUntouched(
+    DocumentSnapshot<Map<String, dynamic>> deck,
+    PresetDeck preset,
+  ) async {
+    final data = deck.data();
+    if (data?['presetKey'] != preset.key || data?['name'] != preset.name) {
+      return false;
+    }
+    final cards = (await _cards(deck.id).get()).docs.map((d) => d.data());
+    final original = {for (final c in preset.cards) (c.front, c.back)};
+    return cards.length == original.length &&
+        cards.every(
+          (c) =>
+              original.contains((c['front'], c['back'])) &&
+              !c.containsKey('reviewedAt'),
+        );
   }
 
   // ---------- Cartas ----------
@@ -213,8 +264,8 @@ class FlashcardRepository {
       await batch.commit().orQueued();
     }
     await _decks.doc(deckId).update({
-      'newDay': FieldValue.delete(),
-      'newCount': FieldValue.delete(),
+      'studyDay': FieldValue.delete(),
+      'studyCount': FieldValue.delete(),
     }).orQueued();
   }
 
@@ -225,32 +276,37 @@ class FlashcardRepository {
     return snap.docs.map((d) => Flashcard.fromDoc(deckId, d)).toList();
   }
 
-  Future<int> _newSeenToday(String deckId, DateTime today) async {
-    final deck = (await _decks.doc(deckId).get()).data();
-    if (deck?['newDay'] != dayKey(today)) return 0;
-    return (deck?['newCount'] as num?)?.toInt() ?? 0;
+  /// Quantas cartas ainda cabem hoje no limite do deck.
+  static int _leftToday(Map<String, dynamic>? deck, DateTime today) {
+    if (deck?['studyDay'] != dayKey(today)) return dailyLimit;
+    final done = (deck?['studyCount'] as num?)?.toInt() ?? 0;
+    return done >= dailyLimit ? 0 : dailyLimit - done;
   }
 
-  /// Cartas de hoje: todas as vencidas + até [newPerDay] novas.
+  /// Cartas de hoje: as vencidas primeiro, depois as novas, até completar
+  /// [dailyLimit]. O que não couber fica para amanhã.
   Future<List<Flashcard>> todayQueue(String deckId, DateTime today) async {
     final cards = await _allCards(deckId);
     final due = cards.where((c) => c.schedule.isDue(today)).toList()
       ..sort((a, b) => a.schedule.due!.compareTo(b.schedule.due!));
-    final newLeft = newPerDay - await _newSeenToday(deckId, today);
-    final fresh = cards
-        .where((c) => c.schedule.isNew)
-        .take(newLeft < 0 ? 0 : newLeft);
-    return [...due, ...fresh];
+    final left = _leftToday((await _decks.doc(deckId).get()).data(), today);
+    final fresh = cards.where((c) => c.schedule.isNew);
+    return [...due, ...fresh].take(left).toList();
   }
 
-  /// Todas as cartas do deck (para "estudar mesmo assim").
-  Future<List<Flashcard>> everything(String deckId) => _allCards(deckId);
+  /// Até [dailyLimit] cartas sorteadas do deck, para treinar além do dia.
+  Future<List<Flashcard>> extraPractice(String deckId) async {
+    final cards = await _allCards(deckId);
+    return (cards..shuffle()).take(dailyLimit).toList();
+  }
 
+  /// [firstToday] só na primeira vez que a carta aparece na sessão: a que
+  /// volta por erro não gasta o limite do dia de novo.
   Future<void> saveReview(
     Flashcard card,
     CardSchedule next,
     DateTime today, {
-    required bool wasNew,
+    required bool firstToday,
   }) async {
     final batch = _db.batch()
       ..update(_cards(card.deckId).doc(card.id), {
@@ -261,13 +317,14 @@ class FlashcardRepository {
         'due': Timestamp.fromDate(next.due!),
         'reviewedAt': FieldValue.serverTimestamp(),
       });
-    if (wasNew) {
+    if (firstToday) {
+      final deck = _decks.doc(card.deckId);
+      final data = (await deck.get()).data();
       final key = dayKey(today);
-      final seen = await _newSeenToday(card.deckId, today);
-      batch.update(_decks.doc(card.deckId), {
-        'newDay': key,
-        'newCount': seen + 1,
-      });
+      final done = data?['studyDay'] == key
+          ? (data?['studyCount'] as num?)?.toInt() ?? 0
+          : 0;
+      batch.update(deck, {'studyDay': key, 'studyCount': done + 1});
     }
     await batch.commit().orQueued();
   }
@@ -278,7 +335,6 @@ class FlashcardRepository {
   /// todas as cartas a cada abertura do app.
   Future<StudySummary> summary(DateTime today) async {
     final day = dayOnly(today);
-    final key = dayKey(today);
     // A contagem do servidor não enxerga o que ainda está na fila local.
     var synced = true;
     try {
@@ -293,11 +349,10 @@ class FlashcardRepository {
     final pending = <String, int>{};
     DateTime? nextDue;
     for (final (index, deck) in decks.indexed) {
-      final data = deck.data();
-      final seen = data['newDay'] == key
-          ? (data['newCount'] as num?)?.toInt() ?? 0
-          : 0;
-      final result = counts[index].plan(day, newLeft: newPerDay - seen);
+      final result = counts[index].plan(
+        day,
+        left: _leftToday(deck.data(), today),
+      );
       if (result.pending > 0) pending[deck.id] = result.pending;
       final next = result.nextDue;
       if (next != null && (nextDue == null || next.isBefore(nextDue))) {
@@ -370,19 +425,16 @@ class DeckCounts {
   final int fresh;
   final DateTime? nextDue;
 
-  /// Cartas para hoje, com no máximo [newLeft] novas, e o próximo dia com
-  /// algo para estudar (as novas que passam do limite voltam amanhã).
-  ({int pending, DateTime? nextDue}) plan(
-    DateTime day, {
-    required int newLeft,
-  }) {
-    final left = newLeft < 0 ? 0 : newLeft;
+  /// Cartas para hoje, no máximo [left], e o próximo dia com algo para
+  /// estudar (as que passam do limite ficam para amanhã).
+  ({int pending, DateTime? nextDue}) plan(DateTime day, {required int left}) {
+    final total = due + fresh;
     var next = nextDue;
-    if (fresh > left) {
+    if (total > left) {
       final tomorrow = DateTime(day.year, day.month, day.day + 1);
       if (next == null || tomorrow.isBefore(next)) next = tomorrow;
     }
-    return (pending: due + (fresh < left ? fresh : left), nextDue: next);
+    return (pending: total < left ? total : left, nextDue: next);
   }
 }
 

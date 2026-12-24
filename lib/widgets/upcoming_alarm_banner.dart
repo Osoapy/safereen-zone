@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../services/alarm_upcoming.dart';
 import '../theme/app_colors.dart';
+import 'notice.dart';
 
 /// Faixa "Alarme em 23 min" com o botão Desativar. Só aparece nas 2 horas
 /// antes do próximo alarme.
@@ -53,17 +54,8 @@ class _UpcomingAlarmBannerState extends State<UpcomingAlarmBanner>
     setState(() => _busy = true);
     try {
       await AlarmUpcoming.skip(alarm);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('"${alarm.title}" não vai tocar desta vez.')),
-        );
-      }
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Não foi possível desativar: $error')),
-        );
-      }
+      if (mounted) showNotice(context, 'Não foi possível desativar: $error');
     } finally {
       if (mounted) setState(() => _busy = false);
       await _refresh();

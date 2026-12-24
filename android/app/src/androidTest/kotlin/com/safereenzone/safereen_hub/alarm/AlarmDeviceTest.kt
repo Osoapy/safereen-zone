@@ -1,6 +1,8 @@
 package com.safereenzone.safereen_hub.alarm
 
 import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -68,6 +70,24 @@ class AlarmDeviceTest {
         assertArrayEquals(bytes, moved.readBytes())
         assertEquals(Uri.fromFile(moved), AlarmSound.candidates(context).first())
         assertFalse(old.exists())
+    }
+
+    @Test
+    fun upcomingAlarmShowsOnThePhone() {
+        val notifications = context.getSystemService(NotificationManager::class.java)
+        fun shown() = notifications.activeNotifications.firstOrNull {
+            it.notification.channelId == "safereen_alarm_upcoming_v2"
+        }
+        AlarmScheduler.schedule(context, StoredAlarm(11, "Dentista", inHours(1), weekly = false))
+        waitUntil("o aviso não apareceu") { shown() != null }
+
+        val channel = notifications.getNotificationChannel("safereen_alarm_upcoming_v2")
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
+        assertNull(channel.sound)
+        assertEquals("Dentista", shown()!!.notification.extras.getString(Notification.EXTRA_TEXT))
+
+        AlarmScheduler.cancel(context, 11)
+        waitUntil("o aviso ficou depois de cancelar") { shown() == null }
     }
 
     @Test

@@ -28,6 +28,7 @@ import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import com.safereenzone.safereen_hub.launcher.BankMode
 import com.safereenzone.safereen_hub.launcher.NavGestures
+import java.util.concurrent.Executors
 
 /**
  * Teclado Safereen: um método de entrada nativo e leve (roda no processo
@@ -47,6 +48,26 @@ class SafereenKeyboard : InputMethodService(), KeyboardView.Listener, KeyboardRo
     private var strength = "light"
     private var sound = false
     private var language = "pt"
+
+    // Corretor
+    private var autoCorrectPref = true
+    private var suggestionsPref = true
+    private var fieldSuggests = false
+    private var fieldCorrects = false
+    private var fieldLearns = false
+    private val spellerThread by lazy { Executors.newSingleThreadExecutor() }
+    private var spellRequest = 0
+
+    /** Última correção automática, para o apagar trazer de volta o digitado. */
+    private class Undo(val typed: String, val fixed: String, val after: String)
+
+    private var undo: Undo? = null
+
+    /** Palavra que a pessoa trouxe de volta: não corrige de novo. */
+    private var rejected: String? = null
+
+    /** O espaço antes do cursor veio de uma sugestão tocada. */
+    private var autoSpace = false
 
     private val vibrator: Vibrator? by lazy {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -77,6 +98,8 @@ class SafereenKeyboard : InputMethodService(), KeyboardView.Listener, KeyboardRo
         sound = all[KeyboardPrefs.SOUND] as Boolean
         autoCapsPref = all[KeyboardPrefs.AUTO_CAPS] as Boolean
         doubleSpace = all[KeyboardPrefs.DOUBLE_SPACE] as Boolean
+        autoCorrectPref = all[KeyboardPrefs.AUTO_CORRECT] as Boolean
+        suggestionsPref = all[KeyboardPrefs.SUGGESTIONS] as Boolean
         view?.numberHints = all[KeyboardPrefs.NUMBER_HINTS] as Boolean
         view?.symbolHints = all[KeyboardPrefs.SYMBOL_HINTS] as Boolean
         view?.keyPreview = all[KeyboardPrefs.KEY_PREVIEW] as Boolean
@@ -116,6 +139,7 @@ class SafereenKeyboard : InputMethodService(), KeyboardView.Listener, KeyboardRo
             KeyboardPrefs.save(this, mapOf(KeyboardPrefs.LANGUAGE to tag))
             view?.language = tag
             root?.language = tag
+            prepareSpeller()
         }
     }
 
@@ -152,6 +176,10 @@ class SafereenKeyboard : InputMethodService(), KeyboardView.Listener, KeyboardRo
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        spellRequest++
+        undo = null
+        autoSpace = false
+        view?.showSuggestions(emptyList(), -1)
         root?.showKeys()
     }
 
@@ -190,6 +218,123 @@ class SafereenKeyboard : InputMethodService(), KeyboardView.Listener, KeyboardRo
         }
         shift = Shift.OFF
         updateAutoShift()
+
+        // Senha, e-mail, endereço e campos que pedem para não sugerir ficam de fora.
+        fieldSuggests = !noCaps && variation != InputType.TYPE_TEXT_VARIATION_FILTER &&
+            info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS == 0
+        // Trocar sozinho: só em texto corrido ou onde o app pede correção.
+        fieldCorrects = fieldSuggests &&
+            info.inputType and (InputType.TYPE_TEXT_FLAG_AUTO_CORRECT or InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+        fieldLearns = fieldSuggests && info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING == 0
+        undo = null
+        rejected = null
+        autoSpace = false
+        if (fieldSuggests) prepareSpeller()
+        updateSuggestions()
+    }
+
+    /** Lê o dicionário do idioma fora da thread da tela. */
+    private fun prepareSpeller() {
+        val wanted = language
+        spellerThread.execute {
+            PersonalWords.load(this)
+            runCatching { SpellerStore.load(this, wanted) }
+            mainHandler.post { updateSuggestions() }
+        }
+    }
+
+    private val speller get() = SpellerStore.ready(language)
+
+    private class Typing(val word: String, val firstWord: Boolean)
+
+    /** A palavra logo antes do cursor, quando faz sentido corrigi-la. */
+    private fun typing(): Typing? {
+        val ic = currentInputConnection ?: return null
+        val before = ic.getTextBeforeCursor(80, 0)?.toString().orEmpty()
+        var start = before.length
+        while (start > 0 && (before[start - 1].isLetter() || before[start - 1] == '\'' || before[start - 1] == '’')) start--
+        while (start < before.length && !before[start].isLetter()) start++
+        if (start == before.length || before.length - start > Speller.MAX_LENGTH) return null
+        // Parte de um @nome, link, número ou palavra com hífen: não mexe.
+        val previous = before.getOrNull(start - 1)
+        if (previous != null && (previous.isDigit() || previous in "@#/\\._-:&=+%$~")) return null
+        // Cursor no meio de uma palavra.
+        if (ic.getTextAfterCursor(1, 0)?.firstOrNull()?.isLetter() == true) return null
+        val sentence = before.substring(0, start).trimEnd(' ', '"', '“', '(', '¿', '¡').lastOrNull()
+        return Typing(before.substring(start), sentence == null || sentence in ".!?…\n")
+    }
+
+    private fun updateSuggestions() {
+        val request = ++spellRequest
+        val keys = view ?: return
+        val now = speller
+        if (now == null || !fieldSuggests || !suggestionsPref || searchingGif) {
+            keys.showSuggestions(emptyList(), -1)
+            return
+        }
+        val typing = typing()
+        if (typing == null) {
+            keys.showSuggestions(emptyList(), -1)
+            return
+        }
+        spellerThread.execute {
+            // Já veio outra letra: esta conta não serve mais.
+            if (request != spellRequest) return@execute
+            val result = now.check(typing.word, typing.firstWord, PersonalWords.all)
+            mainHandler.post { if (request == spellRequest) show(result) }
+        }
+    }
+
+    private fun show(result: Speller.Result) {
+        val corrects = fieldCorrects && autoCorrectPref && result.correction != null && result.typed != rejected
+        // Palavra desconhecida aparece primeiro: tocar nela ensina o teclado.
+        val words = if (result.known) result.suggestions else (listOf(result.typed) + result.suggestions).take(3)
+        view?.showSuggestions(words, if (corrects) 1 else -1)
+    }
+
+    /** Troca a palavra antes do cursor pela correção e escreve [after]. */
+    private fun autoCorrect(after: String): Boolean {
+        val now = speller ?: return false
+        if (!fieldCorrects || !autoCorrectPref) return false
+        val typing = typing() ?: return false
+        if (typing.word == rejected) {
+            // Trouxe de volta e seguiu em frente: é assim mesmo que se escreve.
+            if (fieldLearns) PersonalWords.add(this, typing.word)
+            return false
+        }
+        val fixed = now.check(typing.word, typing.firstWord, PersonalWords.all).correction ?: return false
+        replaceWord(typing.word, fixed + after)
+        undo = Undo(typing.word, fixed, after)
+        return true
+    }
+
+    private fun replaceWord(word: String, text: String) {
+        val ic = currentInputConnection ?: return
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(word.length, 0)
+        ic.commitText(text, 1)
+        ic.endBatchEdit()
+    }
+
+    override fun onSuggestion(word: String) {
+        val typing = typing() ?: return
+        if (word == typing.word && fieldLearns && speller?.isKnown(word) == false) PersonalWords.add(this, word)
+        replaceWord(typing.word, "$word ")
+        undo = null
+        autoSpace = true
+        lastSpaceAt = 0
+        updateAutoShift()
+        updateSuggestions()
+    }
+
+    override fun onDestroy() {
+        spellerThread.shutdown()
+        super.onDestroy()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        SpellerStore.trim(language)
     }
 
     override fun onUpdateSelection(
@@ -198,6 +343,7 @@ class SafereenKeyboard : InputMethodService(), KeyboardView.Listener, KeyboardRo
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         if (shift != Shift.LOCK) updateAutoShift()
+        updateSuggestions()
     }
 
     private val searchingGif get() = root?.mode == KeyboardRoot.Mode.GIF_SEARCH
@@ -235,6 +381,14 @@ class SafereenKeyboard : InputMethodService(), KeyboardView.Listener, KeyboardRo
         }
         val ic = currentInputConnection ?: return
         val out = if (shift != Shift.OFF && text.length == 1) text.uppercase() else text
+        undo = null
+        val hadAutoSpace = autoSpace
+        autoSpace = false
+        val punctuation = text.length == 1 && text[0] in ".,!?;:)…"
+        if (punctuation && hadAutoSpace && ic.getTextBeforeCursor(1, 0)?.toString() == " ") {
+            // "casa " + "," vira "casa,".
+            ic.deleteSurroundingText(1, 0)
+        }
         // Espaço duplo vira ". " (como no Gboard).
         if (text == " ") {
             val now = System.currentTimeMillis()
@@ -251,7 +405,8 @@ class SafereenKeyboard : InputMethodService(), KeyboardView.Listener, KeyboardRo
         } else {
             lastSpaceAt = 0
         }
-        ic.commitText(out, 1)
+        val corrected = (text == " " || punctuation) && autoCorrect(out)
+        if (!corrected) ic.commitText(out, 1)
         if (shift == Shift.ONCE) {
             shift = Shift.OFF
             view?.shift = shift
@@ -265,6 +420,19 @@ class SafereenKeyboard : InputMethodService(), KeyboardView.Listener, KeyboardRo
             return
         }
         val ic = currentInputConnection ?: return
+        autoSpace = false
+        val last = undo
+        undo = null
+        if (last != null) {
+            // Apagar logo depois da correção traz de volta o que foi digitado.
+            val written = last.fixed + last.after
+            if (ic.getTextBeforeCursor(written.length, 0)?.toString() == written) {
+                rejected = last.typed
+                replaceWord(written, last.typed)
+                lastSpaceAt = 0
+                return
+            }
+        }
         val selected = ic.getSelectedText(0)
         if (!TextUtils.isEmpty(selected)) {
             ic.commitText("", 1)

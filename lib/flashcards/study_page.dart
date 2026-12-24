@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../theme/app_colors.dart';
 import 'flashcard_repository.dart';
 import 'srs.dart';
+import '../widgets/notice.dart';
 
 /// Sessão de estudo: lê a frente, digita o que acha, a carta vira e você
 /// avalia. Cartas erradas voltam ainda nesta sessão até você acertar.
@@ -28,7 +29,9 @@ class _StudyPageState extends State<StudyPage> {
 
   /// Estado atualizado de cada carta durante a sessão.
   final _states = <String, CardSchedule>{};
-  final _wasNew = <String>{};
+
+  /// Cartas que ainda não foram respondidas nenhuma vez nesta sessão.
+  final _unseen = <String>{};
 
   bool _revealed = false;
   bool _correct = false;
@@ -48,7 +51,7 @@ class _StudyPageState extends State<StudyPage> {
     super.initState();
     for (final card in widget.cards) {
       _initialIds.add(card.id);
-      if (card.schedule.isNew) _wasNew.add(card.id);
+      _unseen.add(card.id);
     }
   }
 
@@ -82,14 +85,10 @@ class _StudyPageState extends State<StudyPage> {
         card,
         next,
         today,
-        wasNew: _wasNew.remove(card.id),
+        firstToday: _unseen.remove(card.id),
       );
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Não foi possível salvar: $error')),
-        );
-      }
+      if (mounted) showNotice(context, 'Não foi possível salvar: $error');
     }
     if (!mounted) return;
     setState(() {

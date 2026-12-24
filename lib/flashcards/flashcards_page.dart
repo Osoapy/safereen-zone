@@ -7,24 +7,32 @@ import 'flashcard_repository.dart';
 import 'presets.dart';
 import 'srs.dart';
 import 'study_page.dart';
+import '../widgets/notice.dart';
+import '../services/list_order.dart';
 
 /// Lista de decks com quantas cartas faltam hoje.
 class FlashcardsPage extends StatefulWidget {
-  const FlashcardsPage({super.key});
+  const FlashcardsPage({super.key, this.repository});
+
+  /// Só muda nos testes.
+  final FlashcardRepository? repository;
 
   @override
   State<FlashcardsPage> createState() => _FlashcardsPageState();
 }
 
 class _FlashcardsPageState extends State<FlashcardsPage> {
-  final _repo = FlashcardRepository();
+  late final _repo = widget.repository ?? FlashcardRepository();
+
+  /// Ordem recém-arrastada, enquanto ela é gravada.
+  List<String>? _order;
   late final _decks = _repo.watchDecks();
   Map<String, int> _pending = const {};
 
   @override
   void initState() {
     super.initState();
-    _repo.ensureMorse().then((_) => _refresh()).catchError((_) {});
+    _repo.ensureDefaults().catchError((_) {}).whenComplete(_refresh);
   }
 
   Future<void> _refresh() async {
@@ -37,9 +45,7 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
   }
 
   void _message(String text) {
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-    }
+    if (mounted) showNotice(context, text);
   }
 
   Future<void> _newDeck() async {
@@ -56,6 +62,52 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
       MaterialPageRoute(builder: (_) => DeckPage(deck: deck)),
     );
     await _refresh();
+  }
+
+  Future<void> _deleteDeck(Deck deck) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Excluir "${deck.name}"?'),
+        content: Text(
+          deck.presetKey == null
+              ? 'As cartas e o progresso serão perdidos. Não dá para desfazer.'
+              : 'O progresso será perdido. Para ter o deck de volta, use '
+                    '"Adicionar deck pronto".',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _repo.deleteDeck(deck.id);
+      await _refresh();
+    } catch (error) {
+      _message('Não foi possível excluir: $error');
+    }
+  }
+
+  Future<void> _reorder(List<Deck> decks, int from, int to) async {
+    final order = [for (final deck in decks) deck.id];
+    order.insert(to, order.removeAt(from));
+    setState(() => _order = order);
+    try {
+      await _repo.reorderDecks(order);
+    } catch (error) {
+      _message('Não foi possível salvar a ordem: $error');
+    }
+    // Se arrastou de novo nesse meio tempo, vale a ordem mais nova.
+    if (mounted && identical(_order, order)) setState(() => _order = null);
   }
 
   Future<void> _addPreset(List<Deck> current) async {
@@ -98,7 +150,6 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
     if (preset == null) return;
     try {
       await _repo.addPreset(preset);
-      _message('Deck "${preset.name}" adicionado.');
       await _refresh();
     } catch (error) {
       _message('Não foi possível adicionar: $error');
@@ -158,7 +209,6 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
     if (chosen == null) return;
     await FlashcardReminder.setIntensity(chosen);
     await FlashcardReminder.refresh();
-    _message('Avisos: ${chosen.label}.');
   }
 
   @override
@@ -195,15 +245,31 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
         if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
-        final decks = snapshot.data!;
+        final decks = applyOrder(
+          snapshot.data!,
+          id: (deck) => deck.id,
+          position: (deck) => deck.position,
+          override: _order,
+        );
         final totalToday = _pending.values.fold(0, (a, b) => a + b);
         return Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
-            child: ListView(
+            child: ReorderableListView.builder(
+              buildDefaultDragHandles: false,
               padding: const EdgeInsets.fromLTRB(22, 8, 22, 110),
-              children: [
-                Text(
+              itemCount: decks.length,
+              onReorderItem: (from, to) => _reorder(decks, from, to),
+              proxyDecorator: (child, _, _) =>
+                  Material(type: MaterialType.transparency, child: child),
+              itemBuilder: (context, index) => Padding(
+                key: ValueKey(decks[index].id),
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _deckTile(decks[index], index),
+              ),
+              header: Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Text(
                   totalToday == 0
                       ? 'Nada para revisar hoje. 🎉'
                       : '$totalToday ${totalToday == 1 ? 'carta' : 'cartas'} para hoje',
@@ -212,17 +278,12 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 14),
-                for (final deck in decks) ...[
-                  _deckTile(deck),
-                  const SizedBox(height: 12),
-                ],
-                OutlinedButton.icon(
-                  onPressed: () => _addPreset(decks),
-                  icon: const Icon(Icons.library_add_rounded),
-                  label: const Text('Adicionar deck pronto'),
-                ),
-              ],
+              ),
+              footer: OutlinedButton.icon(
+                onPressed: () => _addPreset(decks),
+                icon: const Icon(Icons.library_add_rounded),
+                label: const Text('Adicionar deck pronto'),
+              ),
             ),
           ),
         );
@@ -230,7 +291,8 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
     ),
   );
 
-  Widget _deckTile(Deck deck) {
+  /// Toque abre, segurar exclui e a alça da direita muda a posição.
+  Widget _deckTile(Deck deck, int index) {
     final pending = _pending[deck.id] ?? 0;
     return Material(
       color: AppColors.softCream,
@@ -241,8 +303,9 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
           borderRadius: BorderRadius.circular(22),
           side: const BorderSide(color: AppColors.sand),
         ),
-        contentPadding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+        contentPadding: const EdgeInsets.fromLTRB(16, 6, 4, 6),
         onTap: () => _openDeck(deck),
+        onLongPress: () => _deleteDeck(deck),
         leading: CircleAvatar(
           backgroundColor: AppColors.purple.withValues(alpha: .14),
           foregroundColor: AppColors.purple,
@@ -253,25 +316,43 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         subtitle: Text('${deck.cardCount} cartas'),
-        trailing: pending == 0
-            ? const Icon(Icons.check_circle_rounded, color: AppColors.green)
-            : Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.orange,
-                  borderRadius: BorderRadius.circular(99),
-                ),
-                child: Text(
-                  '$pending hoje',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            pending == 0
+                ? const Icon(Icons.check_circle_rounded, color: AppColors.green)
+                : Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.orange,
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Text(
+                      '$pending hoje',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+            ReorderableDragStartListener(
+              index: index,
+              child: const Tooltip(
+                message: 'Arraste para mudar a ordem',
+                child: Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Icon(
+                    Icons.drag_indicator_rounded,
+                    color: AppColors.muted,
                   ),
                 ),
               ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -293,18 +374,14 @@ class _DeckPageState extends State<DeckPage> {
   bool _loading = false;
 
   void _message(String text) {
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-    }
+    if (mounted) showNotice(context, text);
   }
 
-  Future<void> _study({bool everything = false}) async {
+  Future<void> _study() async {
     setState(() => _loading = true);
     try {
       final today = DateTime.now();
-      var cards = everything
-          ? await _repo.everything(widget.deck.id)
-          : await _repo.todayQueue(widget.deck.id, today);
+      var cards = await _repo.todayQueue(widget.deck.id, today);
       if (!mounted) return;
       if (cards.isEmpty) {
         final extra = await showDialog<bool>(
@@ -312,8 +389,9 @@ class _DeckPageState extends State<DeckPage> {
           builder: (context) => AlertDialog(
             title: const Text('Nada para hoje neste deck'),
             content: const Text(
-              'As cartas só voltam no dia marcado. Quer treinar todas mesmo '
-              'assim? (Conta como revisão e reagenda as cartas.)',
+              'As próximas cartas ficam para outro dia. Quer treinar até '
+              '${FlashcardRepository.dailyLimit} mesmo assim? (Conta como '
+              'revisão e reagenda as cartas.)',
             ),
             actions: [
               TextButton(
@@ -322,13 +400,13 @@ class _DeckPageState extends State<DeckPage> {
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('Treinar todas'),
+                child: const Text('Treinar'),
               ),
             ],
           ),
         );
         if (extra != true) return;
-        cards = await _repo.everything(widget.deck.id);
+        cards = await _repo.extraPractice(widget.deck.id);
       }
       cards.shuffle();
       if (!mounted || cards.isEmpty) return;
@@ -536,14 +614,12 @@ class _DeckPageState extends State<DeckPage> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.school_rounded),
-                  label: Text(
-                    'Estudar  ·  $due para revisar, $fresh novas',
-                    style: const TextStyle(fontSize: 16),
-                  ),
+                  label: const Text('Estudar', style: TextStyle(fontSize: 16)),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Até ${FlashcardRepository.newPerDay} cartas novas por dia.',
+                  '$due para revisar, $fresh novas · até '
+                  '${FlashcardRepository.dailyLimit} cartas por dia',
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: AppColors.muted, fontSize: 12),
                 ),
@@ -683,7 +759,8 @@ void showHowItWorks(BuildContext context) => showModalBottomSheet<void>(
         Text('Todo dia', style: TextStyle(fontWeight: FontWeight.w700)),
         SizedBox(height: 6),
         Text(
-          'Entram as cartas vencidas + até 20 novas por deck. Se sobrar carta '
+          'Cada deck mostra no máximo 20 cartas: primeiro as vencidas, depois '
+          'as novas. O que não couber fica para amanhã. Se sobrar carta '
           'do dia, o app avisa — cada vez mais insistente se você ignorar. '
           'A intensidade fica no sino.',
         ),
