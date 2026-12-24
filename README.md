@@ -152,8 +152,10 @@ outros) e fica entre as primeiras; se for dispensada, volta.
 Card **Teclado** (segurar a vírgula ou a engrenagem do teclado também abre).
 Português, inglês e espanhol, emojis, GIFs, acentos ao segurar, vibração e som.
 Os GIFs vêm do GIPHY e precisam de uma chave grátis (developers.giphy.com),
-colada em Teclado › GIFs ou no secret opcional `GIPHY_API_KEY`, que vale para
-todos os usuários do APK.
+colada em Teclado › GIFs. Para já vir no APK e valer para todos, copie
+`.env.example` para `.env` e preencha `GIPHY_API_KEY` (build no PC) ou crie o
+secret de mesmo nome (releases do GitHub). Dá para extrair a chave de um APK
+público: use uma só para isso.
 
 **Corretor**: corrige ao apertar espaço (acentos, letras trocadas, tecla
 vizinha) e sugere palavras acima das teclas. Apagar logo depois desfaz. Gírias e

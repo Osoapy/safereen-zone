@@ -16,6 +16,16 @@ if (keystorePropertiesFile.exists()) {
 }
 val hasReleaseKeystore = keystorePropertiesFile.exists()
 
+// Chaves locais do .env na raiz do projeto (modelo em .env.example). Uma
+// variável de ambiente com o mesmo nome, como no GitHub Actions, tem prioridade.
+val dotEnv = Properties()
+val dotEnvFile = rootProject.file("../.env")
+if (dotEnvFile.exists()) {
+    FileInputStream(dotEnvFile).use { dotEnv.load(it) }
+}
+fun secret(name: String): String =
+    System.getenv(name)?.takeIf { it.isNotBlank() } ?: dotEnv.getProperty(name).orEmpty().trim()
+
 android {
     namespace = "com.safereenzone.safereen_hub"
     compileSdk = flutter.compileSdkVersion
@@ -39,8 +49,8 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // Chave do GIPHY usada na busca de GIFs do teclado (secret opcional).
-        manifestPlaceholders["giphyApiKey"] = System.getenv("GIPHY_API_KEY") ?: ""
+        // Chave do GIPHY usada na busca de GIFs do teclado (opcional).
+        manifestPlaceholders["giphyApiKey"] = secret("GIPHY_API_KEY")
     }
 
     signingConfigs {
