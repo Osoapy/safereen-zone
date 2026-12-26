@@ -6,6 +6,7 @@ import com.safereenzone.safereen_hub.alarm.AlarmBus
 import com.safereenzone.safereen_hub.alarm.AlarmChannel
 import com.safereenzone.safereen_hub.alarm.AlarmRingingService
 import com.safereenzone.safereen_hub.alarm.AlarmActivity
+import com.safereenzone.safereen_hub.bismuto.BismutoChannel
 import com.safereenzone.safereen_hub.keyboard.KeyboardChannel
 import com.safereenzone.safereen_hub.launcher.BankMode
 import com.safereenzone.safereen_hub.launcher.LauncherChannel
@@ -26,10 +27,12 @@ class MainActivity : FlutterActivity() {
         keyboard = KeyboardChannel(this, messenger)
         system = SystemChannel(this, messenger)
         calls = CallChannel(this, messenger)
+        bismuto = BismutoChannel(this, messenger)
     }
 
     private var system: SystemChannel? = null
     private var calls: CallChannel? = null
+    private var bismuto: BismutoChannel? = null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -51,6 +54,8 @@ class MainActivity : FlutterActivity() {
         launcher = null
         keyboard?.dispose()
         keyboard = null
+        bismuto?.dispose()
+        bismuto = null
         system?.dispose()
         system = null
         calls?.dispose()

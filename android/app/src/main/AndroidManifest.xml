@@ -21,6 +21,14 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <!-- Gravações das notas e ditado do teclado -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- Chamadas do Bismuto: câmera, som e microfone com o app minimizado -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+    <!-- Bismuto: transmitir a tela e receber avisos com a tela apagada -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <!-- Atualização pelo GitHub Releases -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
@@ -116,6 +124,29 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Bismuto: o site do servidor da pessoa, dentro do app. Recriar a tela
+             derrubaria a chamada, por isso o configChanges é completo. -->
+        <activity
+            android:name=".bismuto.BismutoActivity"
+            android:exported="false"
+            android:label="@string/bismuto_name"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.safereenzone.safereen_hub.bismuto"
+            android:theme="@style/BismutoTheme"
+            android:enableOnBackInvokedCallback="true"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode|colorMode|navigation|touchscreen|mcc|mnc|fontWeightAdjustment|assetsPaths"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize"
+            tools:targetApi="34"/>
+        <service
+            android:name=".bismuto.BismutoService"
+            android:exported="false"
+            android:stopWithTask="true"
+            android:foregroundServiceType="microphone|mediaPlayback|mediaProjection|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Mantém a conexão com o servidor da própria pessoa para avisar de mensagens e chamadas"/>
+        </service>
         <!-- "Compartilhar" de outros apps vira uma nota. -->
         <activity-alias
             android:name=".ShareNoteAlias"

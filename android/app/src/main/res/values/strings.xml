@@ -15,4 +15,21 @@
     <string name="widget_new_note">Nova nota</string>
     <string name="share_as_note">Salvar nas Notas</string>
     <string name="app_calls">Filtro de chamadas</string>
+    <string name="bismuto_name">Bismuto</string>
+    <string name="bismuto_offline">Não consegui abrir o Bismuto</string>
+    <string name="bismuto_offline_text">Confira a internet e se o computador que hospeda está ligado. Se ele foi ligado de novo, o endereço pode ter mudado.</string>
+    <string name="bismuto_retry">Tentar de novo</string>
+    <string name="bismuto_change">Trocar o endereço</string>
+    <string name="bismuto_no_webview">O Android System WebView está desativado ou atualizando. Tente de novo daqui a pouco.</string>
+    <string name="bismuto_saved">Arquivo salvo em Downloads</string>
+    <string name="bismuto_save_failed">Não consegui salvar o arquivo</string>
+    <string name="bismuto_call_channel">Chamadas do Bismuto</string>
+    <string name="bismuto_call_title">Chamada no Bismuto</string>
+    <string name="bismuto_call_text">Toque para voltar</string>
+    <string name="bismuto_screen_title">Transmitindo a tela no Bismuto</string>
+    <string name="bismuto_online_channel">Bismuto em segundo plano</string>
+    <string name="bismuto_online_title">Bismuto ligado</string>
+    <string name="bismuto_online_text">Esperando mensagens e chamadas</string>
+    <string name="bismuto_news_channel">Avisos do Bismuto</string>
+    <string name="bismuto_news_silent_channel">Avisos sem som do Bismuto</string>
 </resources>

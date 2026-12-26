@@ -48,4 +48,5 @@ abstract final class AppColors {
   static const olive = Color(0xFF75893F);
   static const indigo = Color(0xFF5A63A6);
   static const terracotta = Color(0xFF9C5F44);
+  static const moss = Color(0xFF3E6B50);
 }

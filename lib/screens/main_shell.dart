@@ -5,6 +5,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../bismuto/bismuto.dart';
+import '../bismuto/bismuto_page.dart';
 import '../calls/call_filter.dart';
 import '../calls/call_filter_page.dart';
 import '../theme/app_colors.dart';
@@ -83,6 +85,13 @@ class _MainShellState extends State<MainShell> {
       (Object error) => debugPrint('Falha ao restaurar o filtro: $error'),
     );
     LaunchBridge.listen(_onLaunch);
+    Bismuto.listen(() {
+      if (!mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute<void>(builder: (_) => const BismutoPage()),
+      );
+    });
     _lifecycle = AppLifecycleListener(
       onResume: _onResume,
       // Saiu do app: os widgets mostram o que acabou de mudar.
@@ -100,6 +109,7 @@ class _MainShellState extends State<MainShell> {
     _sharedNotes.cancel();
     _lifecycle.dispose();
     LaunchBridge.stop();
+    Bismuto.stop();
     _search.dispose();
     super.dispose();
   }
@@ -672,6 +682,25 @@ class _MainShellState extends State<MainShell> {
                                                         const NotesPage(),
                                                   ),
                                                 ),
+                                              ),
+                                            ),
+                                          if (Bismuto.isSupported &&
+                                              UserPreferences.value(
+                                                settings,
+                                                'showBismuto',
+                                                fallback: false,
+                                              ))
+                                            (
+                                              key:
+                                                  'bismuto brasilianite rede social conversas chamadas feed',
+                                              card: _AppCard(
+                                                title: 'Bismuto',
+                                                color: AppColors.moss,
+                                                description:
+                                                    'Publicações, conversas cifradas e chamadas.',
+                                                icon: Icons.forum_rounded,
+                                                onTap: () =>
+                                                    openBismuto(context),
                                               ),
                                             ),
                                           (
