@@ -224,24 +224,6 @@ as chamadas de quem está neles. Não há consulta a listas de golpistas na
 internet. As regras ficam na conta e o histórico só no celular. As decisões
 estão em `CallRules.kt`.
 
-### Bismuto
-
-Card **Bismuto** (Android), escondido até ser ligado em Configurações › **Apps
-visíveis**. Abre o [Bismuto](https://github.com/Brasilianite/Bismuto) de quem
-hospeda: cole o endereço ou o link de convite uma vez. Para trocar, use
-**Endereço do Bismuto** nas Configurações.
-
-É o próprio site do servidor num WebView (`BismutoActivity.kt`), então segue a
-versão dele sem precisar atualizar o app. O que o WebView não faz sozinho está
-em `assets/bismuto/bridge.js`: entrar com o Google pelo navegador, salvar
-arquivos em Downloads, transmitir a tela do celular na chamada (sem o som dela)
-e mostrar os avisos como notificações.
-
-O Bismuto fica numa tarefa própria: voltar só minimiza. Enquanto ele está nos
-recentes, um serviço (`BismutoService.kt`, com a notificação **Bismuto ligado**)
-mantém a chamada e a espera por mensagens. Deslizar para fora dos recentes
-desliga tudo, e **Me avisar** nos ajustes do Bismuto desliga só os avisos.
-
 ### Gestos no Xiaomi / Redmi / POCO
 
 Quando outro launcher vira o padrão, o MIUI/HyperOS troca os gestos pelos 3

@@ -28,10 +28,4 @@
     <style name="KeyboardPanelLight" parent="@android:style/Theme.DeviceDefault.Light">
         <item name="android:colorAccent">#8A67A6</item>
     </style>
-    <!-- Bismuto: o verde da marca atrás da página enquanto ela carrega. -->
-    <style name="BismutoTheme" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/bismuto_background</item>
-        <item name="android:colorAccent">#A9D943</item>
-    </style>
-    <color name="bismuto_background">#26352B</color>
 </resources>

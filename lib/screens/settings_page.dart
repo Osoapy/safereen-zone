@@ -1,8 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
-import '../bismuto/bismuto.dart';
-import '../bismuto/bismuto_page.dart';
 import '../calls/call_filter.dart';
 import '../launcher/launcher_bridge.dart';
 import '../services/update_service.dart';
@@ -132,26 +130,6 @@ class SettingsPage extends StatelessWidget {
                     onChanged: (value) =>
                         UserPreferences.set('showCalls', value),
                   ),
-                if (Bismuto.isSupported) ...[
-                  _SettingSwitch(
-                    icon: Icons.forum_rounded,
-                    title: 'Bismuto',
-                    subtitle: 'Rede social da Brasilianite.',
-                    value: UserPreferences.value(
-                      data,
-                      'showBismuto',
-                      fallback: false,
-                    ),
-                    onChanged: (value) =>
-                        UserPreferences.set('showBismuto', value),
-                  ),
-                  if (UserPreferences.value(
-                    data,
-                    'showBismuto',
-                    fallback: false,
-                  ))
-                    const _BismutoAddressTile(),
-                ],
                 const SizedBox(height: 26),
                 const _SectionTitle('Contadores'),
                 const SizedBox(height: 8),
@@ -249,39 +227,6 @@ class _SettingSwitch extends StatelessWidget {
         value: value,
         onChanged: onChanged,
       ),
-    ),
-  );
-}
-
-class _BismutoAddressTile extends StatefulWidget {
-  const _BismutoAddressTile();
-
-  @override
-  State<_BismutoAddressTile> createState() => _BismutoAddressTileState();
-}
-
-class _BismutoAddressTileState extends State<_BismutoAddressTile> {
-  @override
-  Widget build(BuildContext context) => Material(
-    color: AppColors.softCream,
-    borderRadius: BorderRadius.circular(20),
-    clipBehavior: Clip.antiAlias,
-    child: ListTile(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: AppColors.sand),
-      ),
-      leading: Icon(Icons.link_rounded, color: AppColors.purple),
-      title: const Text('Endereço do Bismuto'),
-      subtitle: Text(Bismuto.home ?? 'Ainda não escolhido'),
-      trailing: const Icon(Icons.chevron_right_rounded),
-      onTap: () async {
-        await Navigator.push(
-          context,
-          MaterialPageRoute<void>(builder: (_) => const BismutoPage()),
-        );
-        if (mounted) setState(() {});
-      },
     ),
   );
 }
