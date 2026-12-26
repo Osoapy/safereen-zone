@@ -186,6 +186,80 @@ void main() {
       expect(queue.every((c) => !c.schedule.isNew), isTrue);
     });
 
+    test('deck antigo ganha as cartas que faltavam, uma vez só', () async {
+      final old = account.collection('decks').doc('velho');
+      await old.set({
+        'name': 'Capitais',
+        'presetKey': 'capitais-mundo',
+        'cardCount': 1,
+        'createdAt': DateTime(2026),
+      });
+      await old.collection('cards').doc('c').set({
+        'front': 'Capital da França',
+        'back': 'Paris',
+        'order': 0,
+        'reps': 3,
+      });
+      await repo.upgradePresets();
+      await repo.upgradePresets();
+      final cards = await repo.watchCards('velho').first;
+      // As famosas que faltam foram excluídas pelo usuário e não voltam.
+      expect(cards, hasLength(1 + 138));
+      expect(cards.first.schedule.reps, 3);
+      expect((await repo.watchDecks().first).single.cardCount, 139);
+    });
+
+    test('mais famosos tira o resto e devolve com o progresso', () async {
+      for (final preset in [worldCapitalsDeck, periodicTableDeck]) {
+        final id = await repo.addPreset(preset);
+        final famous = preset.cards.where((c) => !c.extra).length;
+        final last = (await repo.watchCards(id).first).last;
+        await repo.saveReview(
+          last,
+          last.schedule.review(Grade.good, day),
+          day,
+          firstToday: true,
+        );
+        Future<Deck> deck() async =>
+            (await repo.watchDecks().first).firstWhere((d) => d.id == id);
+
+        await repo.setFamousOnly(id, true);
+        expect(await repo.watchCards(id).first, hasLength(famous));
+        expect((await deck()).cardCount, famous);
+        expect((await deck()).famousOnly, isTrue);
+
+        await repo.setFamousOnly(id, false);
+        final all = await repo.watchCards(id).first;
+        expect(all, hasLength(preset.cards.length));
+        expect(all.last.id, last.id);
+        expect(all.last.schedule.reps, 1);
+        expect((await deck()).cardCount, preset.cards.length);
+
+        await repo.setFamousOnly(id, true);
+        await repo.deleteDeck(id);
+        final left = account.collection('decks').doc(id).collection('resting');
+        expect((await left.get()).docs, isEmpty);
+      }
+    });
+
+    testWidgets('o deck alterna entre todos e mais famosos', (tester) async {
+      await repo.addPreset(worldCapitalsDeck);
+      final deck = (await repo.watchDecks().first).single;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DeckPage(deck: deck, repository: repo),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('196 novas'), findsOneWidget);
+      await tester.tap(find.text('Mais famosos'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('58 novas'), findsOneWidget);
+      await tester.tap(find.text('Todos'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('196 novas'), findsOneWidget);
+    });
+
     testWidgets('segurar exclui o deck e arrastar muda a ordem', (
       tester,
     ) async {

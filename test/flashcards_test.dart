@@ -86,6 +86,29 @@ void main() {
     });
   });
 
+  test('todos os países e elementos, com os famosos separados', () {
+    List<PresetCard> famous(PresetDeck deck) =>
+        deck.cards.where((c) => !c.extra).toList();
+
+    // 193 da ONU + Vaticano + Palestina, e a Inglaterra que já existia.
+    expect(worldCapitalsDeck.cards, hasLength(196));
+    expect(famous(worldCapitalsDeck), hasLength(58));
+
+    final symbols = {
+      for (final card in periodicTableDeck.cards)
+        if (card.front.startsWith('Símbolo')) card.back,
+    };
+    expect(symbols, hasLength(118));
+    expect(periodicTableDeck.cards, hasLength(236));
+    expect(famous(periodicTableDeck), hasLength(96));
+    expect(morseDeck.hasFamousMode, isFalse);
+  });
+
+  test("apóstrofo é opcional", () {
+    expect(answerMatches('ndjamena', "N'Djamena"), isTrue);
+    expect(answerMatches('saint john’s', "Saint John's"), isTrue);
+  });
+
   test('presets are well formed', () {
     expect(morseDeck.cards, hasLength(36));
     expect(morseDeck.cards.first.front, 'Letra A em Morse');

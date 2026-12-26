@@ -26,7 +26,7 @@ abstract final class AccountData {
   /// Subcoleções: o Firestore não as apaga junto com o documento pai.
   static const children = <String, List<String>>{
     'counters': ['days'],
-    'decks': ['cards'],
+    'decks': ['cards', 'resting'],
     'notes': ['media'],
     'campaigns': ['categories', 'entries'],
     'entries': ['media'],

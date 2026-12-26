@@ -50,7 +50,9 @@ amanhã. O limite diário (20 cartas por padrão) muda por deck, dá para estuda
 contrário (do verso para a frente) e importar listas ou CSV. Capitais do Brasil e Capitais
 do mundo já vêm prontos; Morse e Tabela periódica ficam em **Adicionar deck
 pronto**. Segure um deck para apagá-lo (os prontos voltam por ali) e arraste
-para mudar a ordem. Um aviso diário lembra quando há cartas
+para mudar a ordem. Capitais do mundo traz todos os países (193 da ONU, Vaticano
+e Palestina) e a Tabela periódica, os 118 elementos; dentro do deck, **Mais
+famosos** reduz aos principais sem perder o progresso dos outros. Um aviso diário lembra quando há cartas
 pendentes, cada vez mais frequente e chamativo se você ignorar (intensidade no
 sino da tela: Desligado, Leve, Normal ou Insistente).
 

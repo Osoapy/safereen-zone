@@ -22,6 +22,7 @@ class Deck {
     this.position,
     this.dailyLimit = FlashcardRepository.dailyLimit,
     this.reversed = false,
+    this.famousOnly = false,
   });
 
   factory Deck.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -34,6 +35,7 @@ class Deck {
       position: data['position'] as num?,
       dailyLimit: FlashcardRepository.limitOf(data),
       reversed: data['reversed'] == true,
+      famousOnly: data['famousOnly'] == true,
     );
   }
 
@@ -50,6 +52,12 @@ class Deck {
 
   /// Estuda do verso para a frente.
   final bool reversed;
+
+  /// Só as cartas mais famosas; as outras descansam em `resting`.
+  final bool famousOnly;
+
+  bool get hasFamousMode =>
+      presetDecks.any((p) => p.key == presetKey && p.hasFamousMode);
 }
 
 class Flashcard {
@@ -109,6 +117,11 @@ class FlashcardRepository {
 
   CollectionReference<Map<String, dynamic>> _cards(String deckId) =>
       _decks.doc(deckId).collection('cards');
+
+  /// Cartas fora do modo "Mais famosos", guardadas com o progresso. Ficam em
+  /// outra coleção para as contagens e a fila do dia não precisarem de filtro.
+  CollectionReference<Map<String, dynamic>> _resting(String deckId) =>
+      _decks.doc(deckId).collection('resting');
 
   // ---------- Decks ----------
 
@@ -179,7 +192,12 @@ class FlashcardRepository {
 
   Future<void> deleteDeck(String id) async {
     final cards = await _cards(id).get();
-    final refs = [...cards.docs.map((d) => d.reference), _decks.doc(id)];
+    final resting = await _resting(id).get();
+    final refs = [
+      ...cards.docs.map((d) => d.reference),
+      ...resting.docs.map((d) => d.reference),
+      _decks.doc(id),
+    ];
     for (var start = 0; start < refs.length; start += 400) {
       final batch = _db.batch();
       for (final ref in refs.skip(start).take(400)) {
@@ -194,6 +212,7 @@ class FlashcardRepository {
     await deck.set({
       'name': preset.name,
       'presetKey': preset.key,
+      'presetVersion': preset.version,
       'cardCount': preset.cards.length,
       'createdAt': FieldValue.serverTimestamp(),
     }).orQueued();
@@ -204,12 +223,76 @@ class FlashcardRepository {
           'front': card.front,
           'back': card.back,
           'order': start + index,
+          if (card.extra) 'extra': true,
           'createdAt': FieldValue.serverTimestamp(),
         });
       }
       await batch.commit().orQueued();
     }
     return deck.id;
+  }
+
+  /// Põe nos decks prontos de versões antigas as cartas que faltavam, sem
+  /// mexer nas que já existem nem no progresso.
+  Future<void> upgradePresets() async {
+    final decks = await _decks.get();
+    for (final deck in decks.docs) {
+      final data = deck.data();
+      final version = (data['presetVersion'] as num?)?.toInt() ?? 1;
+      final preset = presetDecks
+          .where((p) => p.key == data['presetKey'] && p.version > version)
+          .firstOrNull;
+      if (preset == null) continue;
+      final cards = await _cards(deck.id).get();
+      // Sem internet o cache pode estar incompleto: tenta na próxima vez.
+      if (cards.metadata.isFromCache) return;
+      final fronts = {for (final card in cards.docs) card.data()['front']};
+      final batch = _db.batch();
+      var added = 0;
+      for (final (index, card) in preset.cards.indexed) {
+        // Uma famosa que falta foi excluída de propósito: não volta.
+        if (!card.extra || fronts.contains(card.front)) continue;
+        added++;
+        batch.set(_cards(deck.id).doc('preset-$index'), {
+          'front': card.front,
+          'back': card.back,
+          'order': index,
+          'extra': true,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
+      batch.update(deck.reference, {
+        'presetVersion': preset.version,
+        'cardCount': FieldValue.increment(added),
+      });
+      await batch.commit().orQueued();
+    }
+  }
+
+  /// Liga ou desliga o modo "Mais famosos". O progresso das cartas que saem
+  /// fica guardado e volta com elas.
+  Future<void> setFamousOnly(String deckId, bool value) async {
+    final from = value ? _cards(deckId) : _resting(deckId);
+    final to = value ? _resting(deckId) : _cards(deckId);
+    final moving = await from.where('extra', isEqualTo: true).get();
+    // Pelo cache poderia mudar só uma parte das cartas.
+    if (moving.metadata.isFromCache) {
+      throw const FamousModeOffline();
+    }
+    // Tudo num lote só (limite de 500): ou muda inteiro ou não muda nada.
+    final batch = _db.batch();
+    for (final card in moving.docs) {
+      batch
+        ..set(to.doc(card.id), card.data())
+        ..delete(from.doc(card.id));
+    }
+    batch.update(_decks.doc(deckId), {
+      'famousOnly': value,
+      'cardCount': FieldValue.increment(
+        value ? -moving.docs.length : moving.docs.length,
+      ),
+    });
+    await batch.commit().orQueued();
   }
 
   /// Cria os decks padrão uma única vez por conta. Depois disso, os que o
@@ -313,10 +396,13 @@ class FlashcardRepository {
 
   /// Zera o progresso de um deck (todas as cartas voltam a ser novas).
   Future<void> resetProgress(String deckId) async {
-    final cards = await _cards(deckId).get();
-    for (var start = 0; start < cards.docs.length; start += 400) {
+    final cards = [
+      ...(await _cards(deckId).get()).docs,
+      ...(await _resting(deckId).get()).docs,
+    ];
+    for (var start = 0; start < cards.length; start += 400) {
       final batch = _db.batch();
-      for (final doc in cards.docs.skip(start).take(400)) {
+      for (final doc in cards.skip(start).take(400)) {
         batch.update(doc.reference, {
           'ease': FieldValue.delete(),
           'interval': FieldValue.delete(),
@@ -462,6 +548,13 @@ class FlashcardRepository {
       for (final card in await _allCards(deckId)) card.schedule,
     ], day);
   }
+}
+
+class FamousModeOffline implements Exception {
+  const FamousModeOffline();
+
+  @override
+  String toString() => 'conecte-se à internet e tente de novo.';
 }
 
 typedef StudySummary = ({Map<String, int> pending, DateTime? nextDue});

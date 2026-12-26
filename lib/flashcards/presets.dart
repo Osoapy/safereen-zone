@@ -2,9 +2,12 @@
 library;
 
 class PresetCard {
-  const PresetCard(this.front, this.back);
+  const PresetCard(this.front, this.back, {this.extra = false});
   final String front;
   final String back;
+
+  /// Fica de fora do modo "Mais famosos".
+  final bool extra;
 }
 
 class PresetDeck {
@@ -13,12 +16,19 @@ class PresetDeck {
     required this.name,
     required this.description,
     required this.cards,
+    this.version = 1,
   });
 
   final String key;
   final String name;
   final String description;
   final List<PresetCard> cards;
+
+  /// Na versão 2 entraram as cartas [PresetCard.extra]. Decks de versões
+  /// anteriores as recebem em [FlashcardRepository.upgradePresets].
+  final int version;
+
+  bool get hasFamousMode => cards.any((card) => card.extra);
 }
 
 const _morse = {
@@ -113,7 +123,8 @@ final brazilCapitalsDeck = PresetDeck(
   ],
 );
 
-const _worldCapitals = {
+/// Os mais famosos: é o que sobra no modo reduzido.
+const _famousCapitals = {
   'da Alemanha': 'Berlim',
   'da Argentina': 'Buenos Aires',
   'da Austrália': 'Camberra|Canberra',
@@ -174,18 +185,170 @@ const _worldCapitals = {
   'das Filipinas': 'Manila',
 };
 
+/// Todos os outros países: com os famosos, dá os 193 membros da ONU mais
+/// Vaticano e Palestina.
+const _otherCapitals = {
+  // África
+  'da Argélia': 'Argel',
+  'do Benin': 'Porto-Novo',
+  'de Botsuana': 'Gaborone',
+  'de Burkina Faso': 'Uagadugu|Ouagadougou',
+  'do Burundi': 'Gitega',
+  'de Cabo Verde': 'Praia',
+  'de Camarões': 'Iaundé|Yaoundé',
+  'do Chade': "N'Djamena|Jamena",
+  'de Comores': 'Moroni',
+  'da República do Congo': 'Brazzaville|Brazavile',
+  'da República Democrática do Congo': 'Kinshasa|Quinxassa',
+  'da Costa do Marfim': 'Yamoussoukro|Iamussucro',
+  'do Djibuti': 'Djibuti|Djibouti',
+  'da Eritreia': 'Asmara',
+  'de Essuatíni (Suazilândia)': 'Mbabane|Lobamba',
+  'da Etiópia': 'Adis Abeba|Addis Abeba',
+  'do Gabão': 'Libreville',
+  'da Gâmbia': 'Banjul',
+  'de Gana': 'Acra|Accra',
+  'da Guiné': 'Conacri|Conakry',
+  'da Guiné-Bissau': 'Bissau',
+  'da Guiné Equatorial': 'Ciudad de la Paz|Cidade da Paz',
+  'do Lesoto': 'Maseru',
+  'da Libéria': 'Monróvia',
+  'da Líbia': 'Trípoli',
+  'de Madagascar': 'Antananarivo',
+  'do Malawi': 'Lilongwe',
+  'do Mali': 'Bamako|Bamaco',
+  'da Mauritânia': 'Nouakchott|Nuaquechote',
+  'de Maurício': 'Port Louis|Porto Luís',
+  'da Namíbia': 'Windhoek',
+  'do Níger': 'Niamey|Niamei',
+  'da República Centro-Africana': 'Bangui',
+  'de Ruanda': 'Kigali',
+  'de São Tomé e Príncipe': 'São Tomé',
+  'do Senegal': 'Dacar|Dakar',
+  'de Serra Leoa': 'Freetown',
+  'de Seicheles': 'Vitória|Victoria',
+  'da Somália': 'Mogadíscio',
+  'do Sudão': 'Cartum',
+  'do Sudão do Sul': 'Juba',
+  'da Tanzânia': 'Dodoma',
+  'do Togo': 'Lomé',
+  'da Tunísia': 'Túnis',
+  'de Uganda': 'Campala|Kampala',
+  'da Zâmbia': 'Lusaka|Lusaca',
+  'do Zimbábue': 'Harare',
+  // Américas
+  'de Antígua e Barbuda': "Saint John's|São João",
+  'das Bahamas': 'Nassau',
+  'de Barbados': 'Bridgetown',
+  'de Belize': 'Belmopan',
+  'do Brasil': 'Brasília',
+  'da Costa Rica': 'San José|São José',
+  'da Dominica': 'Roseau',
+  'de El Salvador': 'San Salvador|São Salvador',
+  'de Granada': "Saint George's|São Jorge",
+  'da Guatemala': 'Cidade da Guatemala|Guatemala',
+  'da Guiana': 'Georgetown',
+  'do Haiti': 'Porto Príncipe',
+  'de Honduras': 'Tegucigalpa',
+  'da Jamaica': 'Kingston',
+  'da Nicarágua': 'Manágua',
+  'do Panamá': 'Cidade do Panamá|Panamá',
+  'da República Dominicana': 'Santo Domingo|São Domingos',
+  'de Santa Lúcia': 'Castries',
+  'de São Cristóvão e Névis': 'Basseterre',
+  'de São Vicente e Granadinas': 'Kingstown',
+  'do Suriname': 'Paramaribo',
+  'de Trinidad e Tobago': 'Porto da Espanha|Port of Spain',
+  // Ásia
+  'do Afeganistão': 'Cabul',
+  'da Armênia': 'Erevan|Ierevan',
+  'do Azerbaijão': 'Baku',
+  'do Bahrein': 'Manama',
+  'de Bangladesh': 'Daca|Dhaka',
+  'de Brunei': 'Bandar Seri Begawan',
+  'do Butão': 'Thimphu|Timbu',
+  'do Camboja': 'Phnom Penh',
+  'do Catar': 'Doha',
+  'do Cazaquistão': 'Astana',
+  'do Chipre': 'Nicósia',
+  'da Coreia do Norte': 'Pyongyang|Pionguiangue',
+  'dos Emirados Árabes Unidos': 'Abu Dhabi',
+  'da Geórgia': 'Tbilisi|Tiblíssi',
+  'do Iêmen': 'Saná|Sanaa',
+  'da Jordânia': 'Amã',
+  'do Kuwait': 'Cidade do Kuwait|Kuwait',
+  'do Laos': 'Vientiane|Vienciana',
+  'do Líbano': 'Beirute',
+  'da Malásia': 'Kuala Lumpur',
+  'das Maldivas': 'Malé',
+  'de Mianmar': 'Naypyidaw|Nepiedó',
+  'da Mongólia': 'Ulan Bator|Ulaanbaatar',
+  'do Nepal': 'Katmandu|Catmandu',
+  'de Omã': 'Mascate',
+  'da Palestina': 'Ramallah|Ramala|Jerusalém Oriental',
+  'do Quirguistão': 'Bishkek|Bisqueque',
+  'de Singapura': 'Singapura|Cingapura',
+  'da Síria': 'Damasco',
+  'do Sri Lanka': 'Sri Jayawardenepura Kotte|Kotte|Colombo',
+  'do Tajiquistão': 'Dushanbe|Duxambé',
+  'do Timor-Leste': 'Díli',
+  'do Turcomenistão': 'Ashgabat|Asgabate',
+  'do Uzbequistão': 'Tashkent|Tasquente',
+  // Europa
+  'da Albânia': 'Tirana',
+  'de Andorra': 'Andorra-a-Velha|Andorra la Vella',
+  'de Belarus': 'Minsk',
+  'da Bósnia e Herzegovina': 'Sarajevo|Saraievo',
+  'da Bulgária': 'Sófia',
+  'da Croácia': 'Zagreb|Zagrebe',
+  'da Eslováquia': 'Bratislava',
+  'da Eslovênia': 'Liubliana|Ljubljana',
+  'da Estônia': 'Tallinn|Talin',
+  'da Islândia': 'Reykjavik|Reiquiavique',
+  'da Letônia': 'Riga',
+  'de Liechtenstein': 'Vaduz',
+  'da Lituânia': 'Vilnius|Vílnius',
+  'de Luxemburgo': 'Luxemburgo|Cidade de Luxemburgo',
+  'da Macedônia do Norte': 'Skopje|Escópia',
+  'de Malta': 'Valeta|Valletta',
+  'da Moldávia': 'Chisinau|Quixinau',
+  'de Mônaco': 'Mônaco|Cidade de Mônaco',
+  'de Montenegro': 'Podgorica',
+  'da Romênia': 'Bucareste',
+  'de San Marino': 'San Marino|Cidade de San Marino',
+  'da Sérvia': 'Belgrado',
+  'do Vaticano': 'Cidade do Vaticano|Vaticano',
+  // Oceania
+  'de Fiji': 'Suva',
+  'das Ilhas Marshall': 'Majuro',
+  'das Ilhas Salomão': 'Honiara',
+  'do Kiribati': 'Tarawa do Sul|Tarawa',
+  'da Micronésia': 'Palikir',
+  'de Nauru': 'Yaren',
+  'de Palau': 'Ngerulmud',
+  'da Papua-Nova Guiné': 'Port Moresby',
+  'de Samoa': 'Apia',
+  'de Tonga': "Nuku'alofa",
+  'de Tuvalu': 'Funafuti',
+  'de Vanuatu': 'Port Vila|Porto Vila',
+};
+
 final worldCapitalsDeck = PresetDeck(
   key: 'capitais-mundo',
   name: 'Capitais do mundo',
-  description: '${_worldCapitals.length} países dos cinco continentes.',
+  description: 'Todos os países, ou só os mais famosos.',
+  version: 2,
   cards: [
-    for (final entry in _worldCapitals.entries)
+    for (final entry in _famousCapitals.entries)
       PresetCard('Capital ${entry.key}', entry.value),
+    for (final entry in _otherCapitals.entries)
+      PresetCard('Capital ${entry.key}', entry.value, extra: true),
   ],
 );
 
-/// Nome do elemento → símbolo (primeiros 36 + alguns muito usados).
-const _elements = {
+/// Nome do elemento → símbolo. Os mais famosos: primeiros 36 e alguns muito
+/// usados.
+const _famousElements = {
   'Hidrogênio': 'H',
   'Hélio': 'He',
   'Lítio': 'Li',
@@ -236,20 +399,106 @@ const _elements = {
   'Tungstênio': 'W',
 };
 
+/// O resto da tabela. O nome aceita alternativas separadas por "|".
+const _otherElements = {
+  'Rubídio': 'Rb',
+  'Estrôncio': 'Sr',
+  'Ítrio': 'Y',
+  'Zircônio': 'Zr',
+  'Nióbio': 'Nb',
+  'Molibdênio': 'Mo',
+  'Tecnécio': 'Tc',
+  'Rutênio': 'Ru',
+  'Ródio': 'Rh',
+  'Paládio': 'Pd',
+  'Cádmio': 'Cd',
+  'Índio': 'In',
+  'Antimônio': 'Sb',
+  'Telúrio': 'Te',
+  'Césio': 'Cs',
+  'Bário': 'Ba',
+  'Lantânio': 'La',
+  'Cério': 'Ce',
+  'Praseodímio': 'Pr',
+  'Neodímio': 'Nd',
+  'Promécio': 'Pm',
+  'Samário': 'Sm',
+  'Európio': 'Eu',
+  'Gadolínio': 'Gd',
+  'Térbio': 'Tb',
+  'Disprósio': 'Dy',
+  'Hólmio': 'Ho',
+  'Érbio': 'Er',
+  'Túlio': 'Tm',
+  'Itérbio': 'Yb',
+  'Lutécio': 'Lu',
+  'Háfnio': 'Hf',
+  'Tântalo': 'Ta',
+  'Rênio': 'Re',
+  'Ósmio': 'Os',
+  'Irídio': 'Ir',
+  'Tálio': 'Tl',
+  'Bismuto': 'Bi',
+  'Polônio': 'Po',
+  'Astato|Ástato': 'At',
+  'Frâncio': 'Fr',
+  'Actínio': 'Ac',
+  'Tório': 'Th',
+  'Protactínio': 'Pa',
+  'Netúnio|Neptúnio': 'Np',
+  'Plutônio': 'Pu',
+  'Amerício': 'Am',
+  'Cúrio': 'Cm',
+  'Berquélio': 'Bk',
+  'Califórnio': 'Cf',
+  'Einstênio|Einstéinio': 'Es',
+  'Férmio': 'Fm',
+  'Mendelévio': 'Md',
+  'Nobélio': 'No',
+  'Laurêncio': 'Lr',
+  'Rutherfórdio': 'Rf',
+  'Dúbnio': 'Db',
+  'Seabórgio': 'Sg',
+  'Bóhrio': 'Bh',
+  'Hássio': 'Hs',
+  'Meitnério': 'Mt',
+  'Darmstádtio': 'Ds',
+  'Roentgênio': 'Rg',
+  'Copernício': 'Cn',
+  'Nihônio': 'Nh',
+  'Fleróvio': 'Fl',
+  'Moscóvio': 'Mc',
+  'Livermório': 'Lv',
+  'Tennesso|Tenesso': 'Ts',
+  'Oganessônio': 'Og',
+};
+
 const _feminine = {'Prata', 'Platina'};
+
+List<PresetCard> _elementCards(String name, String symbol, bool extra) {
+  final main = name.split('|').first;
+  return [
+    PresetCard(
+      'Símbolo ${_feminine.contains(main) ? 'da' : 'do'} $main',
+      symbol,
+      extra: extra,
+    ),
+    PresetCard('$symbol é o símbolo de qual elemento?', name, extra: extra),
+  ];
+}
 
 final periodicTableDeck = PresetDeck(
   key: 'tabela-periodica',
   name: 'Tabela periódica',
-  description: 'Símbolo de ${_elements.length} elementos, nos dois sentidos.',
+  description:
+      'Símbolo dos ${_famousElements.length + _otherElements.length} '
+      'elementos, nos dois sentidos, ou só os mais famosos.',
+  version: 2,
   cards: [
-    for (final entry in _elements.entries) ...[
-      PresetCard(
-        'Símbolo ${_feminine.contains(entry.key) ? 'da' : 'do'} ${entry.key}',
-        entry.value,
-      ),
-      PresetCard('${entry.value} é o símbolo de qual elemento?', entry.key),
-    ],
+    for (final entry in _famousElements.entries)
+      ..._elementCards(entry.key, entry.value, false),
+    for (final entry in _otherElements.entries)
+      ..._elementCards(entry.key, entry.value, true),
   ],
 );
 

@@ -38,7 +38,12 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
   @override
   void initState() {
     super.initState();
-    _repo.ensureDefaults().catchError((_) {}).whenComplete(_refresh);
+    _repo
+        .ensureDefaults()
+        .catchError((_) {})
+        .then((_) => _repo.upgradePresets())
+        .catchError((_) {})
+        .whenComplete(_refresh);
   }
 
   Future<void> _refresh() async {
@@ -65,7 +70,9 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
   Future<void> _openDeck(Deck deck) async {
     await Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => DeckPage(deck: deck)),
+      MaterialPageRoute(
+        builder: (_) => DeckPage(deck: deck, repository: _repo),
+      ),
     );
     await _refresh();
   }
@@ -382,23 +389,40 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
 
 /// Cartas de um deck + botão de estudar.
 class DeckPage extends StatefulWidget {
-  const DeckPage({super.key, required this.deck});
+  const DeckPage({super.key, required this.deck, this.repository});
   final Deck deck;
+
+  /// Só muda nos testes.
+  final FlashcardRepository? repository;
 
   @override
   State<DeckPage> createState() => _DeckPageState();
 }
 
 class _DeckPageState extends State<DeckPage> {
-  final _repo = FlashcardRepository();
+  late final _repo = widget.repository ?? FlashcardRepository();
   late final _cards = _repo.watchCards(widget.deck.id);
   late String _name = widget.deck.name;
   bool _loading = false;
   late int _limit = widget.deck.dailyLimit;
   late bool _reversed = widget.deck.reversed;
+  late bool _famousOnly = widget.deck.famousOnly;
+  bool _switching = false;
 
   void _message(String text) {
     if (mounted) showNotice(context, text);
+  }
+
+  Future<void> _setFamousOnly(bool value) async {
+    setState(() => _switching = true);
+    try {
+      await _repo.setFamousOnly(widget.deck.id, value);
+      if (mounted) setState(() => _famousOnly = value);
+    } catch (error) {
+      _message('Não foi possível mudar: $error');
+    } finally {
+      if (mounted) setState(() => _switching = false);
+    }
   }
 
   Future<void> _study() async {
@@ -716,13 +740,36 @@ class _DeckPageState extends State<DeckPage> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(22, 8, 22, 110),
               children: [
+                if (widget.deck.hasFamousMode) ...[
+                  SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(
+                        value: false,
+                        label: Text('Todos'),
+                        icon: Icon(Icons.apps_rounded),
+                      ),
+                      ButtonSegment(
+                        value: true,
+                        label: Text('Mais famosos'),
+                        icon: Icon(Icons.star_rounded),
+                      ),
+                    ],
+                    selected: {_famousOnly},
+                    onSelectionChanged: _switching || _loading
+                        ? null
+                        : (value) => _setFamousOnly(value.first),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.violet,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 16),
                   ),
-                  onPressed: _loading || cards.isEmpty ? null : _study,
+                  onPressed: _loading || _switching || cards.isEmpty
+                      ? null
+                      : _study,
                   icon: _loading
                       ? const SizedBox.square(
                           dimension: 18,

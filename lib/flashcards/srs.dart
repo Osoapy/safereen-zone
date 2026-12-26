@@ -156,6 +156,8 @@ String normalizeAnswer(String value) {
         .replaceAll(RegExp(r'\s'), '');
   }
   text = text.split('').map((c) => _accents[c] ?? c).join();
+  // Apóstrofo some sem virar espaço: N'Djamena = ndjamena.
+  text = text.replaceAll(RegExp("['’]"), '');
   text = text.replaceAll(RegExp(r'[^a-z0-9\s]'), ' ');
   return text.replaceAll(RegExp(r'\s+'), ' ').trim();
 }
